@@ -1,0 +1,42 @@
+# Install log
+
+Every installation on the pilot host is recorded here with pinned versions
+and the script that reproduces it. Scripts live in `platform/bootstrap/`
+and are idempotent. Secrets are never recorded here.
+
+## 2026-12-13 Host, k3s, Rancher, cluster import (issue #5)
+
+Host: Hetzner Cloud ccx33 (8 dedicated vCPU, 32 GB RAM, 240 GB NVMe),
+location hel1, Ubuntu 24.04.5 LTS, IPv4 2.29.173.224.
+Firewall (Hetzner): inbound 22, 80, 443, 8443, icmp.
+Server delete/rebuild protection on. Primary IPv4 auto_delete=false so the
+address survives pause/resume.
+
+Installed by `platform/bootstrap/01-host.sh` (run as root,
+`PUBLIC_IP=2.29.173.224 bash 01-host.sh`):
+
+- Docker from Ubuntu packages (`docker.io`, `docker-compose-v2`), enabled.
+- k3s `v1.36.6+k3s1` single node, embedded etcd (`cluster-init: true`),
+  config `/etc/rancher/k3s/config.yaml` with tls-san = public IP,
+  kubeconfig mode 0640. Traefik, ServiceLB, CoreDNS, metrics-server and
+  local-path-provisioner kept from the k3s bundle.
+- Rancher `rancher/rancher:v2.16.0` in Docker outside the cluster
+  (pilot compromise), compose file `/opt/rancher/compose.yaml` (0600),
+  ports 8080->80 and 8443->443, limits 2 CPU / 6 GB RAM, data in the
+  `rancher_rancher-data` volume. Bootstrap admin password generated into
+  `/root/.rancher-bootstrap-password` (0600) and passed via
+  `CATTLE_BOOTSTRAP_PASSWORD`. Self-signed certificate until a domain exists.
+
+Cluster import by `platform/bootstrap/02-import-cluster.py <public-ip>`:
+
+- Logs in to the Rancher API with the bootstrap password, sets
+  `server-url` to `https://<public-ip>:8443`, creates the imported cluster
+  `viberator-pilot` with label `env=pilot`, downloads the registration
+  manifest (self-signed cert, manifest carries the CA checksum) and applies
+  it with `k3s kubectl`. Waits until the cluster is `active`.
+- Verified 2026-12-14: cluster active, cattle-cluster-agent running,
+  Rancher using about 3.2 GB RAM of its 6 GB limit, host 4 GB of 30 GB used.
+
+Known gaps: no domain or real TLS yet (Rancher on IP:8443 self-signed),
+Fleet GitRepo test waits for Forgejo (issue #8), backups off-VPS not set up
+(issue #11).
