@@ -1,0 +1,27 @@
+# OpenBao standalone pilot, file storage on PVC. Init/unseal by 07-data.sh,
+# unseal keys and root token only in /root/openbao-init.json on the host.
+global:
+  tlsDisable: true
+injector:
+  enabled: false
+server:
+  standalone:
+    enabled: true
+    config: |
+      ui = true
+      listener "tcp" {
+        address = "0.0.0.0:8200"
+        tls_disable = true
+      }
+      storage "file" {
+        path = "/openbao/data"
+      }
+  dataStorage:
+    enabled: true
+    size: 5Gi
+    storageClass: local-path
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: 500m, memory: 512Mi}
+ui:
+  enabled: true

@@ -1,0 +1,25 @@
+# SeaweedFS single-node pilot: master + volume + filer + S3 gateway.
+master:
+  replicas: 1
+  data:
+    type: persistentVolumeClaim
+    size: 5Gi
+    storageClass: local-path
+volume:
+  replicas: 1
+  dataDirs:
+    - name: data
+      type: persistentVolumeClaim
+      size: 50Gi
+      storageClass: local-path
+      maxVolumes: 0
+filer:
+  replicas: 1
+  data:
+    type: persistentVolumeClaim
+    size: 5Gi
+    storageClass: local-path
+s3:
+  enabled: true
+  replicas: 1
+  enableAuth: true

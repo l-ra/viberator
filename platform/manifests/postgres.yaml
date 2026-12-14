@@ -1,0 +1,22 @@
+# Shared pilot PostgreSQL via CloudNativePG. One instance (no HA on one
+# VPS); per-component databases and roles are created by later steps.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: postgres
+  namespace: data
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
+  storage:
+    size: 30Gi
+    storageClass: local-path
+  resources:
+    requests: {cpu: 500m, memory: 1Gi}
+    limits: {cpu: "2", memory: 4Gi}
+  postgresql:
+    parameters:
+      max_connections: "200"
+      shared_buffers: 512MB
+  monitoring:
+    enablePodMonitor: false
