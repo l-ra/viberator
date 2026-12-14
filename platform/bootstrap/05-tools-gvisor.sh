@@ -17,6 +17,7 @@ if ! helm version --short 2>/dev/null | grep -q "${HELM_VERSION}"; then
 fi
 helm version --short
 
+command -v bzip2 >/dev/null || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq bzip2 >/dev/null; }
 if ! runsc --version 2>/dev/null | grep -q "${GVISOR_RELEASE}"; then
   tmp="$(mktemp -d)"
   url="https://storage.googleapis.com/gvisor/releases/release/${GVISOR_RELEASE}/x86_64"
