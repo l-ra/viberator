@@ -5,8 +5,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-[ -f /root/keycloak-admin-password ] || { openssl rand -hex 24 > /root/keycloak-admin-password; chmod 600 /root/keycloak-admin-password; }
-[ -f /root/keycloak-db-password ] || { openssl rand -hex 24 > /root/keycloak-db-password; chmod 600 /root/keycloak-db-password; }
+[ -f /root/keycloak-admin-password ] || { printf %s "$(openssl rand -hex 24)" > /root/keycloak-admin-password; chmod 600 /root/keycloak-admin-password; }
+[ -f /root/keycloak-db-password ] || { printf %s "$(openssl rand -hex 24)" > /root/keycloak-db-password; chmod 600 /root/keycloak-db-password; }
 DB_PASS="$(cat /root/keycloak-db-password)"
 
 # Database and role (superuser via CNPG pod).
