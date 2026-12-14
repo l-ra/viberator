@@ -78,6 +78,8 @@ echo "openbao kv/platform/docs-auth-proxy ok (merged)"
 
 # Identity ingress must allow the docs proxies to reach Keycloak.
 k3s kubectl apply -f platform/manifests/component-ingress.yaml
+# Egress proxy ingress must allow the docs namespace (git-sync).
+k3s kubectl apply -f platform/manifests/network-policies.yaml
 k3s kubectl apply -f platform/manifests/docs-site.yaml
 k3s kubectl -n docs annotate externalsecret docs-auth-proxy-secrets \
   "force-sync=$(date +%s)" --overwrite >/dev/null || true

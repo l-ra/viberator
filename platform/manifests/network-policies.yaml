@@ -154,6 +154,7 @@ spec:
     - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: sandbox}}}]
     - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: agents}}}]
     - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gateway}}}]
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: docs}}}]
   egress:
     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
       ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
