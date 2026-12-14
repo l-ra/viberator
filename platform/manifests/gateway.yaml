@@ -1,0 +1,99 @@
+# agentgateway standalone + CLIProxyAPI upstream (#9, spike #3 pending login).
+# Configs with keys are Secrets created by 12-gateway.sh, never in git.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: cliproxy-auth, namespace: gateway}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: cliproxy, namespace: gateway}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: cliproxy}}
+  template:
+    metadata: {labels: {app: cliproxy}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: cliproxy
+          image: eceasy/cli-proxy-api:v8.1.25
+          args: ["--config", "/config/config.yaml"]
+          env:
+            - {name: HOME, value: /data}
+          ports:
+            - {containerPort: 8317, name: http}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
+            - {name: auth, mountPath: /data}
+      volumes:
+        - name: config
+          secret: {secretName: cliproxy-config}
+        - name: auth
+          persistentVolumeClaim: {claimName: cliproxy-auth}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: cliproxy, namespace: gateway}
+spec:
+  selector: {app: cliproxy}
+  ports:
+    - {name: http, port: 8317, targetPort: 8317}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: agentgateway, namespace: gateway}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: agentgateway}}
+  template:
+    metadata: {labels: {app: agentgateway}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: agentgateway
+          image: cr.agentgateway.dev/agentgateway:v1.6.0
+          args: ["-f", "/config/config.yaml"]
+          ports:
+            - {containerPort: 4000, name: llm}
+          readinessProbe:
+            tcpSocket: {port: 4000}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
+      volumes:
+        - name: config
+          secret: {secretName: agentgateway-config}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: agentgateway, namespace: gateway}
+spec:
+  selector: {app: agentgateway}
+  ports:
+    - {name: llm, port: 4000, targetPort: 4000}
