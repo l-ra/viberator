@@ -9,18 +9,16 @@ cd "$(dirname "$0")/../.."
 [ -f /root/keycloak-db-password ] || { openssl rand -hex 24 > /root/keycloak-db-password; chmod 600 /root/keycloak-db-password; }
 DB_PASS="$(cat /root/keycloak-db-password)"
 
-# Database and role (superuser via CNPG secret in data namespace).
-k3s kubectl -n data exec -i postgres-1 -- psql -U postgres -v ON_ERROR_STOP=1 <<SQL
-DO \$\$ BEGIN
-  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='keycloak') THEN
-    CREATE ROLE keycloak LOGIN PASSWORD '${DB_PASS}';
-  ELSE
-    ALTER ROLE keycloak PASSWORD '${DB_PASS}';
-  END IF;
-END \$\$;
-SELECT 'CREATE DATABASE keycloak OWNER keycloak'
-WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname='keycloak')\gexec
-SQL
+# Database and role (superuser via CNPG pod).
+psql_super() { k3s kubectl -n data exec postgres-1 -- psql -U postgres -v ON_ERROR_STOP=1 "$@"; }
+if [ "$(psql_super -tc "SELECT 1 FROM pg_roles WHERE rolname='keycloak'" | tr -d ' ')" != "1" ]; then
+  psql_super -c "CREATE ROLE keycloak LOGIN PASSWORD '${DB_PASS}'" >/dev/null
+else
+  psql_super -c "ALTER ROLE keycloak PASSWORD '${DB_PASS}'" >/dev/null
+fi
+if [ "$(psql_super -tc "SELECT 1 FROM pg_database WHERE datname='keycloak'" | tr -d ' ')" != "1" ]; then
+  psql_super -c "CREATE DATABASE keycloak OWNER keycloak" >/dev/null
+fi
 
 k3s kubectl -n identity create secret generic keycloak-db \
   --from-literal=password="${DB_PASS}" --dry-run=client -o yaml | k3s kubectl apply -f -
