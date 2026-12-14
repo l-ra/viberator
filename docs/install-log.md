@@ -182,3 +182,13 @@ internet (LLM providers). Verified: no key -> 401 from chat namespace
 (after kube-router policy sync lag ~15-30s for new pods).
 Codex OAuth device login NOT done yet: needs Lu to approve device code:
 kubectl -n gateway exec -it deploy/cliproxy -- /CLIProxyAPI/CLIProxyAPI --config /config/config.yaml --codex-device-login
+
+## 2026-12-14 Open WebUI (#10)
+
+Open WebUI v0.14.0 at https://chat.vib.xmob.cz, PostgreSQL db openwebui
+(pgvector extension available in CNPG image), Keycloak OIDC client
+open-webui with groups mapper, group+role management from groups claim
+(ai-platform-admin = admin), login form/password auth/API keys/direct
+connections disabled, sole LLM endpoint agentgateway with chat virtual
+key. Embedding model downloads via egress proxy (.huggingface.co added
+to allowlist). Verified https 200 /health, cert Ready.

@@ -54,3 +54,8 @@ GitRepo from Forgejo deployed test ConfigMap to apps namespace. #5 done.
 
 agentgateway + CLIProxyAPI running, virtual keys issued. Spike #3 needs
 Lu: approve Codex device-login code with his ChatGPT Plus account.
+
+## 2026-12-14 Chat up
+
+Open WebUI live at chat.vib.xmob.cz (OIDC only). Models appear after
+spike login. Next: #12 app template + provisioning.
