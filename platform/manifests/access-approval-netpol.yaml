@@ -1,0 +1,28 @@
+# access-approval provisioning egress (#14): on top of the apps
+# default-deny policy (data 5432/8333, identity 8080, gateway 4000,
+# forgejo 3000, egress proxy), only this app pod may reach the gateway
+# key-admin sidecar. Keycloak/Forgejo admin APIs are the internal
+# service endpoints already allowed for apps; the app holds
+# least-privilege service credentials for them (17-provisioning.sh).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: access-approval-provisioning
+  namespace: apps
+spec:
+  podSelector:
+    matchLabels: {app: access-approval}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gateway}}
+          podSelector: {matchLabels: {app: agentgateway}}
+      ports: [{protocol: TCP, port: 15001}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: identity}}
+          podSelector: {matchLabels: {app: keycloak}}
+      ports: [{protocol: TCP, port: 8080}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: forgejo}}
+          podSelector: {matchLabels: {app: forgejo}}
+      ports: [{protocol: TCP, port: 3000}]

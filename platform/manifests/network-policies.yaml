@@ -86,11 +86,23 @@ spec:
   ingress:
     - from: [{podSelector: {}}]
     - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
+    # LLM port only from client namespaces; cliproxy (8317) and the
+    # agentgateway admin API (15000, loopback) are not reachable.
     - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: chat}}}]
+      ports: [{protocol: TCP, port: 4000}]
     - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: apps}}}]
+      ports: [{protocol: TCP, port: 4000}]
     - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: preview}}}]
+      ports: [{protocol: TCP, port: 4000}]
     - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: agents}}}]
+      ports: [{protocol: TCP, port: 4000}]
     - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: sandbox}}}]
+      ports: [{protocol: TCP, port: 4000}]
+    # key-admin sidecar (#14): only the access-approval app pod.
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: apps}}
+          podSelector: {matchLabels: {app: access-approval}}
+      ports: [{protocol: TCP, port: 15001}]
   egress:
     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
       ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
@@ -183,11 +195,11 @@ spec:
     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: data}}}]
       ports: [{protocol: TCP, port: 5432}, {protocol: TCP, port: 8333}]
     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: identity}}}]
-      ports: [{protocol: TCP, port: 8080}, {protocol: TCP, port: 8443}]
+      ports: [{protocol: TCP, port: 8080}]
     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gateway}}}]
-      ports: [{protocol: TCP, port: 8080}, {protocol: TCP, port: 4000}, {protocol: TCP, port: 8443}]
+      ports: [{protocol: TCP, port: 4000}]
     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: forgejo}}}]
-      ports: [{protocol: TCP, port: 3000}, {protocol: TCP, port: 22}]
+      ports: [{protocol: TCP, port: 3000}]
     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: egress}}}]
       ports: [{protocol: TCP, port: 3128}]
 ---

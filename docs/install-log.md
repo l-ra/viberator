@@ -230,3 +230,80 @@ browser. Auth file persisted on cliproxy-auth PVC; cliproxy rollout
 restart loads it (1 auth entry, auto-refresh on). Verified:
 POST /v1/chat/completions via agentgateway with chat virtual key,
 models gpt-6-sol and gpt-5.6-sol, both answered with usage.
+
+## 2026-12-14 Provisioning on approve (#14, phase 6 step 1)
+
+access-approval v0.2.0 (Forgejo repo platform-admin/access-approval,
+commit 5a9a1f9, image built on host docker because the CI runner still
+has no Docker backend, cosign-signed and verified, deployed by Fleet by
+digest sha256:6ad7583e...). Approve now provisions, idempotently:
+
+- Keycloak account (temporary password, UPDATE_PASSWORD + CONFIGURE_TOTP
+  required actions) and role groups: ai-user, or ai-builder + ai-user.
+  Existing account by e-mail is reused/re-enabled.
+- Per-user agentgateway virtual key `user-<username>` with daily token
+  budget (ai-user 500k, ai-builder 2M, Block on exceed).
+- Forgejo user pre-created and linked to the Keycloak OIDC identity
+  (login_name = Keycloak sub, auth source id from 17-provisioning.sh),
+  plus ai-platform org team membership (users read / builders write;
+  org and teams created by 17-provisioning.sh).
+- Reject creates nothing. Revoke (POST /api/requests/:id/revoke) and
+  expiry (expires_at from validDays/expiresAt on approve, swept every
+  minute and via POST /api/admin/run-expiry) deprovision: gateway key
+  deleted, Forgejo team membership removed, Keycloak groups removed and
+  account disabled (not deleted, for audit). Every step is written to
+  the app audit_log table (admin UI + GET /api/audit).
+- No SMTP in the pilot: the temporary password and gateway key are
+  returned to the approving admin exactly once and never stored.
+
+Gateway keys: agentgateway standalone does issue keys dynamically via
+its config-resource admin API, but only on pod loopback 127.0.0.1:15000
+with no authentication, and keys persist only with
+config.storage.mode=hybrid (now set in 12-gateway.sh; file keys
+chat/builder unchanged, verified they still work and that an
+API-created key survives a gateway restart). The admin API is never
+exposed: a key-admin sidecar (platform/key-admin/key-admin.js,
+node:22.12.0-alpine, ConfigMap + bearer-token Secret from
+12-gateway.sh, token in /root/gateway-key-admin-token) runs in the
+agentgateway pod and exposes only per-user key CRUD on port 15001
+(names must match user-<username>, budget capped at 5M tokens/day).
+NetworkPolicy: gateway ingress tightened to port 4000 from client
+namespaces (cliproxy 8317 unreachable), 15001 only from the
+access-approval pod; apps egress to gateway/identity/forgejo tightened
+to 4000/8080/3000; access-approval-provisioning policy documents the
+app's API egress. Verified from the chat pod: 15001 and 8317 blocked,
+4000 reachable; from the app pod all three provisioning APIs reachable.
+
+Service accounts (platform/bootstrap/17-provisioning.sh, idempotent,
+secrets merged into OpenBao kv/apps/access-approval and synced by
+External Secrets; values also in /root/access-provisioner-* 0600):
+
+- Keycloak confidential client access-provisioner, service account with
+  realm-management roles manage-users/view-users/query-users/
+  query-groups only. Verified: clients/roles/IdP admin endpoints 403.
+  Two Keycloak 26.8.2 quirks handled in the script: the built-in
+  kc-admin-api client scope must be assigned or Admin API calls return
+  401 (audience check), and the realm default CONFIGURE_TOTP required
+  action lands on the service account and must be cleared. Residual
+  risk: manage-users can also create groups and assign any group
+  (including ai-platform-admin); the app only assigns the validated
+  request role groups. Fine-grained admin permissions are a later step.
+- Forgejo service user access-provisioner (site admin; admin:true is
+  ignored on user create, promotion needs PATCH) with a scoped token
+  write:admin + write:organization + read:organization + read:user.
+  Forgejo has no narrower scope for pre-creating OIDC-linked users and
+  team membership; verified the token cannot create repositories (403).
+
+Backups before the change: /root/backups/ (gateway config secret, app
+secret, app DB dump, 0600). E2E verified with a throwaway admin
+(direct grants on the app client enabled only for the test, restored
+off; bearer-token API auth added to the app): approve ai-builder
+(account/groups/required actions, key works with 2M budget, Forgejo
+builders member), reject (nothing created), revoke (disabled, groups
+gone, key 401, membership gone), expiry via run-expiry (same
+deprovisioning), audit trail complete. All test users/requests/audit
+rows deleted afterwards; the pre-existing pending test@example.com
+request (id=1) was left untouched. Still open: nobody has a real
+account yet (bootstrap admin is manual per plan), no SMTP delivery of
+credentials, per-app S3 identity and registry pull token (#12),
+runner Docker backend + Trivy (#8).

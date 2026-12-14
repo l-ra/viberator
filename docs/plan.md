@@ -31,6 +31,8 @@ updated in batches. Last updated 2026-12-14.
 - #9 agentgateway v1.6.0 standalone + CLIProxyAPI v8.1.25, virtual keys
   chat (2M tokens/day) and builder (5M/day), strict mode, 401 without
   key verified. Only the gateway namespace may egress to LLM providers.
+  Since #14: config.storage.mode=hybrid and a bearer-token key-admin
+  sidecar for per-user keys (admin API stays on pod loopback).
 - #10 Open WebUI v0.14.0 at https://chat.vib.xmob.cz, Keycloak OIDC
   only (login form, password auth, user API keys and direct connections
   disabled), groups/roles from the groups claim, sole LLM endpoint is
@@ -47,9 +49,15 @@ updated in batches. Last updated 2026-12-14.
   (server password for now).
 - #14 First app access-approval live at
   https://access-approval.vib.xmob.cz, deployed by Fleet, image
-  cosign-signed and verified, request creation verified, admin
-  endpoints require the app-access-approval-admin group. Provisioning
-  on approve not yet wired (below). Pilot success criterion (platform
+  cosign-signed and verified, admin endpoints require the
+  app-access-approval-admin group. Provisioning on approve wired
+  2026-12-14 (v0.2.0): Keycloak account + role groups, per-user gateway
+  virtual key with daily budget via key-admin sidecar, Forgejo
+  OIDC-linked user + ai-platform team membership; reject creates
+  nothing; revoke/expiry deprovisions; full audit in the app.
+  Least-privilege service accounts via 17-provisioning.sh, secrets via
+  OpenBao/External Secrets. E2E verified (approve/reject/revoke/
+  expiry/audit), test data cleaned. Pilot success criterion (platform
   runs + first app created) is met.
 - #15 (partial) Pilot check: all pods Running, all platform hostnames
   answer https 200/302, gateway rejects no-key requests, cosign verify
@@ -59,31 +67,27 @@ updated in batches. Last updated 2026-12-14.
 
 Remaining known gaps from the install log, roughly in dependency order:
 
-1. #14 remainder: wire provisioning on approve (Keycloak account and
-   groups, gateway virtual key, Forgejo membership, expiry/revocation,
-   audit) via least-privilege service accounts. Needs #7, #8, #9 admin
-   APIs.
-2. #12 remainder: per-app S3 identity instead of SeaweedFS admin creds;
+1. #12 remainder: per-app S3 identity instead of SeaweedFS admin creds;
    read-only registry pull token instead of Forgejo admin in the image
    pull secret.
-3. #8 remainder: Docker backend for the CI runner so images build in
+2. #8 remainder: Docker backend for the CI runner so images build in
    the sandbox instead of on the host; Trivy scan in CI.
-4. #6/#15: Kyverno admission policies (reject unsigned images and
+3. #6/#15: Kyverno admission policies (reject unsigned images and
    images from other registries, enforce gVisor for sandbox/preview).
-5. #13 remainder: OIDC proxy in front of the builder agent instead of
+4. #13 remainder: OIDC proxy in front of the builder agent instead of
    the shared server password.
-6. #4 remainder: ADR records in docs/adr/ for decisions already made.
-7. Observability: light Prometheus/Grafana, short-retention logs.
-8. #11 remainder: off-VPS backups and restore test. Postponed by Lu
+5. #4 remainder: ADR records in docs/adr/ for decisions already made.
+6. Observability: light Prometheus/Grafana, short-retention logs.
+7. #11 remainder: off-VPS backups and restore test. Postponed by Lu
    2026-12-14; needed before real users. OpenBao unseal after restart
    is manual until then.
 
 ## Phase 7 — proof
 
-9. #15 Security acceptance tests and pilot evaluation, completed:
+8. #15 Security acceptance tests and pilot evaluation, completed:
    egress and isolation tests, budget behaviour, approval flow end to
    end, backup restore test (once backups land).
-10. #16 Post-pilot: Pi/Codex adapters, voice channel, Rancher migration
+9. #16 Post-pilot: Pi/Codex adapters, voice channel, Rancher migration
     to a management cluster.
 
 ## Decisions
@@ -102,5 +106,5 @@ Remaining known gaps from the install log, roughly in dependency order:
 
 Original critical path #6 -> #11 (data) -> #7 -> #8 -> Fleet test ->
 #12 -> #13 -> #14 -> #15 is complete through #14, with #3 -> #9 fed in
-from the side. Remaining critical path: #14 provisioning wiring and
-#12/#8 hardening -> #15 acceptance tests -> pilot evaluation.
+from the side. Remaining critical path: #12/#8 hardening -> #15
+acceptance tests -> pilot evaluation.

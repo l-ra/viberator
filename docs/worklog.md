@@ -93,3 +93,21 @@ GitHub issues still all open; to be updated in a batch with Lu.
 Lu provided a scoped issues-only token (stored in Muse's Secure
 Vault, not in this repo). Issue status updates now happen in the
 same step as plan.md, no batching for approval. AGENTS.md updated.
+
+## 2026-12-14 #14 provisioning on approve (phase 6 step 1)
+
+Wired provisioning into access-approval v0.2.0: approve creates Keycloak
+account + role groups, per-user gateway virtual key with daily budget,
+Forgejo OIDC-linked user + ai-platform team membership; reject creates
+nothing; revoke/expiry deprovisions all of it; every step audited in the
+app (audit_log + admin UI). agentgateway keys are dynamic after all:
+config.storage.mode=hybrid + config-resource admin API, but that API is
+unauthenticated loopback only, so a bearer-token key-admin sidecar in
+the gateway pod exposes just per-user key CRUD (NetworkPolicy: only the
+access-approval pod). Service accounts via new 17-provisioning.sh
+(Keycloak access-provisioner with manage-users/view-users/query-* +
+kc-admin-api scope, Forgejo scoped token + ai-platform org/teams),
+secrets through OpenBao/External Secrets. Image built on host (runner
+still has no Docker backend), cosign-signed, Fleet-deployed by digest.
+E2E with throwaway admin: approve/reject/revoke/expiry/audit all pass,
+test data cleaned up. Details in docs/install-log.md.
