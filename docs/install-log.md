@@ -161,3 +161,11 @@ host executor label ubuntu-latest, registered as pilot-sandbox idle.
 Cosign v3.1.6 on host, keypair generated: private /root/cosign.key,
 public committed as platform/cosign.pub. Verified healthz, version API,
 runner idle via admin API.
+
+## 2026-12-14 Fleet GitRepo test (#5 remainder)
+
+`platform/bootstrap/11-fleet-test.sh`: private repo
+platform-admin/fleet-test in Forgejo with bundle/configmap.yaml,
+basic-auth secret forgejo-fleet in Rancher fleet-default, GitRepo
+fleet-test targeting cluster label env=pilot. Verified ConfigMap
+fleet-test deployed by Fleet into namespace apps of viberator-pilot.

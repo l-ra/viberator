@@ -45,3 +45,7 @@ OIDC discovery.
 
 git.vib.xmob.cz, Keycloak OIDC, registry+Actions on, runner pilot-sandbox
 idle in sandbox/gVisor, cosign keypair (public in repo).
+
+## 2026-12-14 Fleet test
+
+GitRepo from Forgejo deployed test ConfigMap to apps namespace. #5 done.
