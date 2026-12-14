@@ -1,0 +1,82 @@
+# Egress proxy (squid) with a domain allowlist (#6). Workload namespaces
+# may reach only this proxy; the proxy may reach only allowlisted domains
+# on 80/443. Extend the allowlist by editing the ConfigMap in git.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: squid-config
+  namespace: egress
+data:
+  squid.conf: |
+    http_port 3128
+    acl allowed_domains dstdomain .github.com .githubusercontent.com .ghcr.io .docker.io .docker.com .npmjs.org .pypi.org .pythonhosted.org .openai.com .anthropic.com .letsencrypt.org
+    acl CONNECT method CONNECT
+    acl SSL_ports port 443
+    acl Safe_ports port 80 443
+    http_access deny !Safe_ports
+    http_access deny CONNECT !SSL_ports
+    http_access allow allowed_domains
+    http_access deny all
+    cache deny all
+    access_log stdio:/dev/stdout
+    cache_log /dev/stderr
+    pid_filename /tmp/squid.pid
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: egress-proxy
+  namespace: egress
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: egress-proxy}
+  template:
+    metadata:
+      labels: {app: egress-proxy}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 13
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: squid
+          image: ubuntu/squid:7.2-26.04_stable
+          args: ["-f", "/etc/squid/squid.conf", "-N"]
+          ports:
+            - containerPort: 3128
+          readinessProbe:
+            tcpSocket: {port: 3128}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            readOnlyRootFilesystem: false
+          volumeMounts:
+            - name: config
+              mountPath: /etc/squid/squid.conf
+              subPath: squid.conf
+      volumes:
+        - name: config
+          configMap: {name: squid-config}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: egress-proxy
+  namespace: egress
+spec:
+  selector: {app: egress-proxy}
+  ports:
+    - port: 3128
+      targetPort: 3128
+---
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: gvisor
+handler: runsc
