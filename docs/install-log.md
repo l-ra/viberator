@@ -782,3 +782,60 @@ every 2 min); no tracing; Keycloak/Forgejo/Open WebUI native metrics
 not enabled (health probes + pod metrics only); Grafana break-glass
 admin basic auth works over https if the password leaks — it lives
 only in /root and OpenBao.
+
+## 2026-12-14 Security acceptance tests (#15) + fixes
+
+Acceptance suite run live; full results in docs/pilot-evaluation.md.
+All seven groups PASS (egress/isolation, identity, gateway
+keys/budgets, publishing/Kyverno/Trivy, data isolation, access
+process E2E, availability). Test artifacts (sandbox/apps pods,
+throwaway Keycloak/Grafana/chat/Forgejo users, temporary gateway
+keys, foreign S3 bucket, request/audit rows) deleted afterwards;
+direct-grant enablement on the access-approval OIDC client used by
+the test harness was restored to off and verified. Backups before
+changes in /root/backups/*-pre-accept-20261214* (0600).
+
+Fixes applied live and in manifests/scripts in the same commit:
+
+- Forgejo: FORGEJO__service__ENABLE_INTERNAL_SIGNIN=false
+  (platform/manifests/forgejo.yaml). The local password sign-in form
+  was enabled; now the login page offers Keycloak OIDC only.
+  platform-admin still works over API/basic auth as break-glass
+  (verified 200). ENABLE_PASSWORD_SIGNIN_FORM is a Gitea key and
+  does nothing in Forgejo.
+- Open WebUI OAUTH_SCOPES: dropped "groups" — Keycloak rejects the
+  unknown scope with invalid_scope, so chat login was broken for
+  everyone; the groups claim comes from the client protocol mapper
+  (same pattern as Grafana).
+- Open WebUI DEFAULT_USER_ROLE=user -> pending, in env and in the
+  persisted DB config (config key ui.default_user_role; env alone
+  does not override it after first start — 13-open-webui.sh now
+  updates the DB value too). A no-group Keycloak account previously
+  received role user with full chat access.
+- Seeded Open WebUI break-glass admin platform-admin@vib.xmob.cz
+  via WEBUI_ADMIN_EMAIL/WEBUI_ADMIN_PASSWORD (secret key
+  admin-password, host copy /root/open-webui-admin-password 0600,
+  13-open-webui.sh creates both). Open WebUI makes the first
+  account admin regardless of groups; the seed occupies that slot.
+  Password auth/login form stay disabled, signin endpoint 403.
+- Open WebUI BYPASS_MODEL_ACCESS_CONTROL=true: user-role accounts
+  saw an empty model list because no access grants exist for
+  gateway models. The gateway (per-key allowedModels/budgets) is
+  the model filter; pending role remains blocked (models 401).
+
+Verified after fixes with throwaway users: no-group chat login ->
+role pending, /api/models 401; ai-user -> role user, gateway models
+listed; Grafana no-group denied, builder no-group 403, app admin
+no-group 403. Note for test harnesses: CONFIGURE_TOTP is a default
+required action, so admin-created users carry it even with
+requiredActions=[] in the create payload; clear it with a follow-up
+user update when a password-only test login is needed.
+
+Alert notifications: Lu decided 2026-12-14 alerts are not sent
+anywhere for now (Grafana is enough); Alertmanager receiver stays
+explicitly null. No configuration change.
+
+Known gaps unchanged: off-VPS backups/restore postponed (#11),
+OpenBao manual unseal, Fleet admin git secret, required_approvals
+0, one shared builder, no real user/bootstrap admin yet, retention
+undecided. See docs/pilot-evaluation.md.

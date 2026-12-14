@@ -71,9 +71,18 @@ updated in batches. Last updated 2026-12-14.
   OpenBao/External Secrets. E2E verified (approve/reject/revoke/
   expiry/audit), test data cleaned. Pilot success criterion (platform
   runs + first app created) is met.
-- #15 (partial) Pilot check: all pods Running, all platform hostnames
-  answer https 200/302, gateway rejects no-key requests, cosign verify
-  passes for the first app image.
+- #15 Security acceptance tests and pilot evaluation
+  (docs/pilot-evaluation.md, 2026-12-14): egress/isolation, identity,
+  gateway budgets, publishing, data isolation, access process E2E and
+  availability all PASS. Four latent findings fixed and re-tested:
+  Forgejo local password sign-in form disabled (OIDC only), Open WebUI
+  groups scope removed (chat login was broken with invalid_scope),
+  chat default role pending + seeded break-glass admin (no-group
+  account previously got full access, first login would have become
+  admin), BYPASS_MODEL_ACCESS_CONTROL so user-role accounts see
+  gateway models. Backup/restore test excluded: backups postponed,
+  open in #11, do not block #15. Pilot success criterion (platform
+  runs + first app) met.
 - #15/#6 Kyverno admission (phase 6 step 5, 2026-12-14): Kyverno
   v1.19.2 (chart 3.9.2, 21-kyverno.sh) enforcing ClusterPolicies on
   apps/preview/sandbox/agents only (platform namespaces outside the
@@ -127,6 +136,9 @@ Remaining known gaps from the install log, roughly in dependency order:
 - App stack: confirmed 2026-12-14 (TypeScript, React + Vite, Fastify,
   PostgreSQL, S3/SeaweedFS, OIDC via Keycloak).
 - Off-VPS backups: postponed by Lu 2026-12-14, target undecided.
+- Alert notifications: decided by Lu 2026-12-14 — alerts are not sent
+  anywhere for now, Grafana visibility is enough for the pilot;
+  Alertmanager receiver stays explicitly null.
 - Still open: Keycloak realm details beyond the pilot realm, password
   policy tuning, group-to-role mapping in components, data
   classification and prompt-log retention, when to add workload
@@ -135,6 +147,6 @@ Remaining known gaps from the install log, roughly in dependency order:
 ## Critical path
 
 Original critical path #6 -> #11 (data) -> #7 -> #8 -> Fleet test ->
-#12 -> #13 -> #14 -> #15 is complete through #14, with #3 -> #9 fed in
-from the side. Remaining critical path: #15 acceptance tests ->
-pilot evaluation.
+#12 -> #13 -> #14 -> #15 is complete, with #3 -> #9 fed in from the
+side. Pilot evaluation done (docs/pilot-evaluation.md). Remaining
+before real users: #11 backups + restore test; post-pilot: #16.

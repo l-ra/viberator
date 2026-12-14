@@ -223,3 +223,47 @@ alert rules evaluating (pending observed during Grafana rollout),
 internal observability services unreachable from sandbox, all 45 pods
 Running, all hostnames 200/302. Stack cost ~80m CPU / ~0.5 GiB RAM;
 node 15 % CPU / 44 % RAM. Details in docs/install-log.md.
+
+## 2026-12-14 Security acceptance tests + pilot evaluation (#15, phase 7)
+
+Ran the full acceptance suite live (docs/pilot-evaluation.md):
+egress/isolation (sandbox direct internet blocked, proxy allowlist
+only, metadata/Kubernetes API unreachable, no SA tokens, apps pod
+cannot reach cliproxy/gateway-admin/Keycloak-mgmt/OpenBao/
+observability/builder), identity (registration off, TOTP required,
+no direct grants, no-group user denied in Grafana/builder/chat/app
+admin), gateway (401 without/with bad key, 10-token budget key
+blocked with 429 budget_exceeded after exhaustion, unknown model
+400 model_not_found, revoked key 401, usage in Grafana view),
+publishing (app repo no Actions secrets, signing secrets only in
+release-signing, Trivy gate config + successful CI runs, Kyverno
+denies unsigned/tag-only and admits signed digest, cosign verify
+passes), data isolation (per-app DB role permission denied on
+foreign DB, per-app S3 key 403 on foreign bucket and bucket
+creation, registry pull token push 401), access process E2E
+(request -> approve -> account/groups/key/Forgejo -> revoke -> all
+gone, 14-entry audit), availability (7 hostnames 200/302, 48 pods
+Running, 19/19 probes, 0 firing alerts, Grafana datasources
+healthy). All test pods/users/keys deleted; production keys
+untouched. Backup/restore test excluded: backups postponed by Lu,
+open in #11, do not block #15. Pilot success criterion (platform
+runs + first app) met; #15 closed.
+
+Four latent findings fixed during the run (all because no real user
+had logged in yet): Forgejo local password sign-in form was enabled
+(now ENABLE_INTERNAL_SIGNIN=false, OIDC only, platform-admin
+API/basic-auth break-glass); Open WebUI requested the groups scope
+Keycloak rejects, so chat login was broken for everyone (scope
+removed, claim comes from the mapper); chat DEFAULT_USER_ROLE=user
+gave no-group accounts full access and the first login would have
+become admin (now pending in env + persisted DB config, seeded
+break-glass admin platform-admin@vib.xmob.cz via WEBUI_ADMIN_*,
+password /root/open-webui-admin-password, password auth stays off);
+user-role chat accounts saw no models (BYPASS_MODEL_ACCESS_CONTROL=
+true, gateway is the model filter). Manifests/scripts updated in
+the same commit; details in docs/install-log.md.
+
+Alert notifications decided by Lu 2026-12-14: alerts are not sent
+anywhere for now, Grafana visibility is enough for the pilot;
+Alertmanager receiver stays explicitly null. This closes the open
+notification-channel decision from #17.

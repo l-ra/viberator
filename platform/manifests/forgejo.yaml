@@ -56,6 +56,9 @@ spec:
             - name: FORGEJO__security__INTERNAL_TOKEN
               valueFrom: {secretKeyRef: {name: forgejo-secrets, key: internal-token}}
             - {name: FORGEJO__service__DISABLE_REGISTRATION, value: "true"}
+            # Local password sign-in form off: Keycloak OIDC only (#15
+            # acceptance). platform-admin remains API/basic-auth break-glass.
+            - {name: FORGEJO__service__ENABLE_INTERNAL_SIGNIN, value: "false"}
             - {name: FORGEJO__openid__ENABLE_OPENID_SIGNIN, value: "false"}
             - {name: FORGEJO__oauth2_client__ENABLE_AUTO_REGISTRATION, value: "true"}
             - {name: FORGEJO__oauth2_client__USERNAME, value: userid}

@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-for f in open-webui-db-password open-webui-secret open-webui-oidc-secret; do
+for f in open-webui-db-password open-webui-secret open-webui-oidc-secret open-webui-admin-password; do
   [ -f "/root/${f}" ] || { printf %s "$(openssl rand -hex 24)" > "/root/${f}"; chmod 600 "/root/${f}"; }
 done
 DB_PASS="$(cat /root/open-webui-db-password)"
@@ -50,9 +50,13 @@ k3s kubectl -n chat create secret generic open-webui-secrets \
   --from-literal=webui-secret="$(cat /root/open-webui-secret)" \
   --from-literal=oidc-secret="$(cat /root/open-webui-oidc-secret)" \
   --from-literal=gateway-key="$(cat /root/gateway-chat-key)" \
+  --from-literal=admin-password="$(cat /root/open-webui-admin-password)" \
   --dry-run=client -o yaml | k3s kubectl apply -f -
 
 k3s kubectl apply -f platform/manifests/open-webui.yaml
 k3s kubectl -n chat rollout status deploy/open-webui --timeout=600s
 k3s kubectl -n chat get pods,certificate
+# Open WebUI persists DEFAULT_USER_ROLE into its DB config on first start;
+# env changes afterwards do not override it (#15 acceptance finding).
+psql_super -d openwebui -c "UPDATE config SET value='\"pending\"' WHERE key='ui.default_user_role'" >/dev/null || true
 curl -s -o /dev/null -w 'chat https %{http_code}\n' https://chat.vib.xmob.cz/health

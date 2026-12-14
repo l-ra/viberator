@@ -50,7 +50,10 @@ spec:
             - {name: OAUTH_CLIENT_ID, value: open-webui}
             - name: OAUTH_CLIENT_SECRET
               valueFrom: {secretKeyRef: {name: open-webui-secrets, key: oidc-secret}}
-            - {name: OAUTH_SCOPES, value: "openid email profile groups"}
+            # No "groups" scope: Keycloak rejects unknown scopes
+            # (invalid_scope broke chat login, found in #15 acceptance);
+            # the groups claim comes from the client protocol mapper.
+            - {name: OAUTH_SCOPES, value: "openid email profile"}
             - {name: ENABLE_OAUTH_GROUP_MANAGEMENT, value: "true"}
             - {name: ENABLE_OAUTH_GROUP_CREATION, value: "true"}
             - {name: OAUTH_GROUPS_CLAIM, value: groups}
@@ -58,7 +61,19 @@ spec:
             - {name: OAUTH_ROLES_CLAIM, value: groups}
             - {name: OAUTH_ALLOWED_ROLES, value: "ai-user,ai-builder,ai-platform-admin"}
             - {name: OAUTH_ADMIN_ROLES, value: ai-platform-admin}
-            - {name: DEFAULT_USER_ROLE, value: user}
+            # pending, not user: a Keycloak account without any platform
+            # group must get no chat access (#15 acceptance finding).
+            - {name: DEFAULT_USER_ROLE, value: pending}
+            # Seeded break-glass admin occupies the first-user slot
+            # (Open WebUI makes the first account admin regardless of
+            # groups); password auth stays disabled above.
+            - {name: WEBUI_ADMIN_EMAIL, value: "platform-admin@vib.xmob.cz"}
+            - name: WEBUI_ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: open-webui-secrets, key: admin-password}}
+            # Gateway is the model filter (per-key allowedModels/budgets);
+            # without this, user-role accounts see an empty model list
+            # (#15 acceptance finding). Pending role stays blocked.
+            - {name: BYPASS_MODEL_ACCESS_CONTROL, value: "true"}
             - {name: ENABLE_OLLAMA_API, value: "false"}
             - {name: OPENAI_API_BASE_URL, value: "http://agentgateway.gateway:4000/v1"}
             - name: OPENAI_API_KEY
