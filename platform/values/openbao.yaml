@@ -13,8 +13,9 @@ server:
         address = "0.0.0.0:8200"
         tls_disable = true
       }
-      storage "file" {
+      storage "raft" {
         path = "/openbao/data"
+        node_id = "openbao-0"
       }
   dataStorage:
     enabled: true
