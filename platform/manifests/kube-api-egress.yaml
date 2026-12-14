@@ -156,3 +156,18 @@ spec:
   egress:
     - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16]}}]
       ports: [{protocol: TCP, port: 443}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: gateway-ingress, namespace: gateway}
+spec:
+  podSelector: {matchLabels: {app: agentgateway}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: chat}}}
+        - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: apps}}}
+        - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: agents}}}
+        - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: sandbox}}}
+        - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: preview}}}
+      ports: [{protocol: TCP, port: 4000}]
