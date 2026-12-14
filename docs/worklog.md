@@ -278,3 +278,13 @@ Restore test on a temporary Hetzner server passed all checks
 (PostgreSQL load, OpenBao unseal, Forgejo repos/registry, secret
 files); temp servers deleted. Runbook docs/backup-restore.md.
 Open: Lu keeps his own copy of restic password + S3 keys.
+
+## 2026-12-14 Documentation guides + docs site (#18)
+
+Admin, user (Czech) and operator guides written from the live
+platform and bootstrap scripts; realm viberator verified to have
+groups but no users yet, so first-admin bootstrap is documented
+step by step. Docs published at https://docs.vib.xmob.cz behind
+Keycloak (ai-user+; /admin/ ai-platform-admin only), git-sync from
+this repo + pandoc render, auto-updates from main. AGENTS.md:
+behaviour changes update the affected guide in the same commit.

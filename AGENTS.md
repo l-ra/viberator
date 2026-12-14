@@ -32,6 +32,14 @@ in the same commit or pull request that makes the change.
   helper); close an issue only when its acceptance criteria are met,
   otherwise comment with what remains.
 - Documentation language is English; issue discussion may be Czech.
+  Exception: `docs/user-guide.md` is Czech, for business users.
+- User-facing documentation lives in `docs/admin-guide.md`,
+  `docs/user-guide.md` and `docs/operator-guide.md` and is published
+  at https://docs.vib.xmob.cz (git-sync from this repo, rendered
+  automatically; user guide for ai-user and up, /admin/ for
+  ai-platform-admin only). Every change to platform behaviour updates
+  the affected guide in the same commit; the site redeploys itself
+  from `main` within ~2 minutes, never edit it by hand.
 
 ## Working conventions
 

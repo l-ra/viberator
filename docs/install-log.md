@@ -884,3 +884,19 @@ Known gaps: restore needs S3 keys + restic password kept outside
 the pilot (Lu to store his copy); OpenBao unseal manual; file trees
 copied live (DB dump/raft/etcd snapshots are the consistent core);
 no full-platform rebuild test yet, component-level restore only.
+
+## 2026-12-14 Documentation site (#18)
+
+docs/admin-guide.md, docs/user-guide.md (Czech), docs/operator-guide.md
+written and verified against live URLs (auth/chat/git/builder/grafana/
+access-approval/rancher 200/302) and Keycloak realm state (groups
+exist, no users yet). Published https://docs.vib.xmob.cz via
+platform/bootstrap/24-docs-site.sh + platform/manifests/docs-site.yaml:
+namespace docs (restricted PSS, default-deny), git-sync v4.4.0 pulls
+l-ra/viberator main every 60 s through the egress proxy, pandoc 3.6.4
+renders HTML, nginx-unprivileged 1.31.7 serves, two oauth2-proxy
+v7.15.6 instances (ai-user/ai-builder/ai-platform-admin for /,
+ai-platform-admin only for /admin/ with separate cookie/prefix),
+Keycloak client docs-auth-proxy, secrets in OpenBao
+kv/platform/docs-auth-proxy + host files /root/docs-auth-proxy-*,
+Let's Encrypt via cert-manager. Push to main is live in ~2 minutes.

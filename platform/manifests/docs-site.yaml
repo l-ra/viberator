@@ -1,0 +1,376 @@
+# Documentation site https://docs.vib.xmob.cz (#18).
+# Source of truth is docs/ in l-ra/viberator (GitHub): git-sync pulls
+# main every 60 s through the egress proxy, pandoc renders HTML into a
+# shared volume, nginx serves it. A push to main is therefore live on
+# the site within ~2 minutes with no manual step.
+# Access: oauth2-proxy + Keycloak. / and the user guide need ai-user,
+# ai-builder or ai-platform-admin; /admin/ (admin + operator guides,
+# plan, evaluation, backup runbook) needs ai-platform-admin, enforced
+# by a second proxy instance with its own cookie prefix.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: docs
+  labels:
+    app.kubernetes.io/part-of: viberator
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: docs}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {}}]
+      ports: [{protocol: TCP, port: 8080}]
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
+      ports: [{protocol: TCP, port: 4180}]
+  egress:
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to: [{podSelector: {}}]
+      ports: [{protocol: TCP, port: 8080}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: identity}}}]
+      ports: [{protocol: TCP, port: 8080}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: egress}}}]
+      ports: [{protocol: TCP, port: 3128}]
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: docs-auth-proxy-secrets, namespace: docs}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {name: openbao, kind: ClusterSecretStore}
+  target: {name: docs-auth-proxy-secrets, creationPolicy: Owner}
+  data:
+    - secretKey: OAUTH2_PROXY_CLIENT_SECRET
+      remoteRef: {key: platform/docs-auth-proxy, property: OAUTH2_PROXY_CLIENT_SECRET}
+    - secretKey: OAUTH2_PROXY_COOKIE_SECRET
+      remoteRef: {key: platform/docs-auth-proxy, property: OAUTH2_PROXY_COOKIE_SECRET}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: docs-render, namespace: docs}
+data:
+  render.sh: |
+    #!/bin/sh
+    # Render docs/*.md from the git-sync checkout to static HTML.
+    # User guide at /, everything operational under /admin/.
+    set -u
+    SRC=/git/repo/docs
+    OUT=/site
+    render() { # src dst title
+      pandoc "$1" --standalone --metadata title="$3" \
+        --css=/style.css -o "$2.tmp" 2>/dev/null || return 1
+      sed -i \
+        -e 's|href="user-guide.md"|href="/user-guide.html"|g' \
+        -e 's|href="admin-guide.md"|href="/admin/admin-guide.html"|g' \
+        -e 's|href="operator-guide.md"|href="/admin/operator-guide.html"|g' \
+        -e 's|href="backup-restore.md"|href="/admin/backup-restore.html"|g' \
+        -e 's|href="plan.md"|href="/admin/plan.html"|g' \
+        -e 's|href="pilot-evaluation.md"|href="/admin/pilot-evaluation.html"|g' \
+        "$2.tmp" && mv "$2.tmp" "$2"
+    }
+    while true; do
+      if [ -f "$SRC/user-guide.md" ]; then
+        mkdir -p "$OUT/admin"
+        render "$SRC/user-guide.md" "$OUT/user-guide.html" "Uživatelská příručka"
+        render "$SRC/admin-guide.md" "$OUT/admin/admin-guide.html" "Admin guide"
+        render "$SRC/operator-guide.md" "$OUT/admin/operator-guide.html" "Operator guide"
+        render "$SRC/backup-restore.md" "$OUT/admin/backup-restore.html" "Backup and restore"
+        render "$SRC/plan.md" "$OUT/admin/plan.html" "Pilot plan"
+        render "$SRC/pilot-evaluation.md" "$OUT/admin/pilot-evaluation.html" "Pilot evaluation"
+        cat > "$OUT/style.css" <<'CSS'
+    body{font-family:system-ui,sans-serif;max-width:52rem;margin:2rem auto;padding:0 1rem;line-height:1.55}
+    table{border-collapse:collapse}td,th{border:1px solid #999;padding:.3rem .6rem}
+    code{background:#eee;padding:.1rem .3rem}pre{background:#f4f4f4;padding:1rem;overflow-x:auto}
+    CSS
+        cat > "$OUT/index.html" <<'HTML'
+    <!DOCTYPE html><html lang="cs"><head><meta charset="utf-8">
+    <title>viberator — dokumentace</title><link rel="stylesheet" href="/style.css"></head>
+    <body><h1>viberator — dokumentace</h1>
+    <ul>
+    <li><a href="/user-guide.html">Uživatelská příručka</a></li>
+    <li><a href="/admin/">Admin a operatorská dokumentace</a> (jen ai-platform-admin)</li>
+    </ul>
+    <p>Generováno automaticky z <code>docs/</code> v repozitáři l-ra/viberator.</p>
+    </body></html>
+    HTML
+        cat > "$OUT/admin/index.html" <<'HTML'
+    <!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+    <title>viberator — admin documentation</title><link rel="stylesheet" href="/style.css"></head>
+    <body><h1>Admin and operator documentation</h1>
+    <ul>
+    <li><a href="/admin/admin-guide.html">Admin guide</a></li>
+    <li><a href="/admin/operator-guide.html">Operator guide</a></li>
+    <li><a href="/admin/backup-restore.html">Backup and restore runbook</a></li>
+    <li><a href="/admin/plan.html">Pilot plan</a></li>
+    <li><a href="/admin/pilot-evaluation.html">Pilot evaluation</a></li>
+    <li><a href="/user-guide.html">User guide (Czech)</a></li>
+    </ul></body></html>
+    HTML
+      fi
+      sleep 60
+    done
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: docs-site, namespace: docs}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: docs-site}}
+  template:
+    metadata: {labels: {app: docs-site}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: git-sync
+          image: registry.k8s.io/git-sync/git-sync:v4.4.0
+          args:
+            - --repo=https://github.com/l-ra/viberator.git
+            - --branch=main
+            - --root=/git
+            - --link=repo
+            - --period=60s
+            - --depth=1
+          env:
+            - {name: HTTPS_PROXY, value: "http://egress-proxy.egress:3128"}
+            - {name: HTTP_PROXY, value: "http://egress-proxy.egress:3128"}
+            - {name: NO_PROXY, value: "localhost,127.0.0.1,.svc,.cluster.local"}
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+            limits: {cpu: 250m, memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - {name: git, mountPath: /git}
+            - {name: tmp, mountPath: /tmp}
+        - name: render
+          image: pandoc/core:3.6.4
+          command: ["/bin/sh", "/scripts/render.sh"]
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - {name: git, mountPath: /git, readOnly: true}
+            - {name: site, mountPath: /site}
+            - {name: render-script, mountPath: /scripts}
+            - {name: tmp, mountPath: /tmp}
+        - name: nginx
+          image: nginxinc/nginx-unprivileged:1.31.7-alpine
+          ports: [{containerPort: 8080}]
+          readinessProbe:
+            httpGet: {path: /, port: 8080}
+            periodSeconds: 5
+            failureThreshold: 30
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+          securityContext:
+            runAsUser: 101
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: site, mountPath: /usr/share/nginx/html, readOnly: true}
+      volumes:
+        - {name: git, emptyDir: {}}
+        - {name: site, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
+        - name: render-script
+          configMap: {name: docs-render, defaultMode: 0755}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: docs-site, namespace: docs}
+spec:
+  selector: {app: docs-site}
+  ports: [{port: 8080, targetPort: 8080}]
+---
+# Two oauth2-proxy instances: users (ai-user+) and admins (/admin/).
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: docs-auth-proxy, namespace: docs}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: docs-auth-proxy}}
+  template:
+    metadata: {labels: {app: docs-auth-proxy}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 2000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: oauth2-proxy
+          image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+          args:
+            - --provider=oidc
+            - --oidc-issuer-url=https://auth.vib.xmob.cz/realms/viberator
+            - --skip-oidc-discovery=true
+            - --login-url=https://auth.vib.xmob.cz/realms/viberator/protocol/openid-connect/auth
+            - --redeem-url=http://keycloak.identity:8080/realms/viberator/protocol/openid-connect/token
+            - --oidc-jwks-url=http://keycloak.identity:8080/realms/viberator/protocol/openid-connect/certs
+            - --profile-url=http://keycloak.identity:8080/realms/viberator/protocol/openid-connect/userinfo
+            - --client-id=docs-auth-proxy
+            - --redirect-url=https://docs.vib.xmob.cz/oauth2/callback
+            - --scope=openid profile email
+            - --code-challenge-method=S256
+            - --email-domain=*
+            - --allowed-group=ai-user
+            - --allowed-group=ai-builder
+            - --allowed-group=ai-platform-admin
+            - --oidc-groups-claim=groups
+            - --upstream=http://docs-site.docs:8080
+            - --http-address=0.0.0.0:4180
+            - --reverse-proxy=true
+            - --trusted-proxy-ip=10.42.0.0/24
+            - --skip-provider-button=true
+            - --whitelist-domain=docs.vib.xmob.cz
+            - --cookie-name=_docs_oauth2
+            - --cookie-secure=true
+            - --cookie-samesite=lax
+            - --cookie-expire=12h
+            - --cookie-refresh=1h
+            - --pass-basic-auth=false
+            - --pass-user-headers=true
+          envFrom:
+            - secretRef: {name: docs-auth-proxy-secrets}
+          ports: [{containerPort: 4180}]
+          readinessProbe:
+            httpGet: {path: /ping, port: 4180}
+            periodSeconds: 5
+            failureThreshold: 30
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            readOnlyRootFilesystem: true
+---
+apiVersion: v1
+kind: Service
+metadata: {name: docs-auth-proxy, namespace: docs}
+spec:
+  selector: {app: docs-auth-proxy}
+  ports: [{port: 4180, targetPort: 4180}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: docs-admin-proxy, namespace: docs}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: docs-admin-proxy}}
+  template:
+    metadata: {labels: {app: docs-admin-proxy}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 2000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: oauth2-proxy
+          image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+          args:
+            - --provider=oidc
+            - --oidc-issuer-url=https://auth.vib.xmob.cz/realms/viberator
+            - --skip-oidc-discovery=true
+            - --login-url=https://auth.vib.xmob.cz/realms/viberator/protocol/openid-connect/auth
+            - --redeem-url=http://keycloak.identity:8080/realms/viberator/protocol/openid-connect/token
+            - --oidc-jwks-url=http://keycloak.identity:8080/realms/viberator/protocol/openid-connect/certs
+            - --profile-url=http://keycloak.identity:8080/realms/viberator/protocol/openid-connect/userinfo
+            - --client-id=docs-auth-proxy
+            - --redirect-url=https://docs.vib.xmob.cz/oauth2-admin/callback
+            - --proxy-prefix=/oauth2-admin
+            - --scope=openid profile email
+            - --code-challenge-method=S256
+            - --email-domain=*
+            - --allowed-group=ai-platform-admin
+            - --oidc-groups-claim=groups
+            - --upstream=http://docs-site.docs:8080
+            - --http-address=0.0.0.0:4180
+            - --reverse-proxy=true
+            - --trusted-proxy-ip=10.42.0.0/24
+            - --skip-provider-button=true
+            - --whitelist-domain=docs.vib.xmob.cz
+            - --cookie-name=_docs_admin_oauth2
+            - --cookie-secure=true
+            - --cookie-samesite=lax
+            - --cookie-expire=12h
+            - --cookie-refresh=1h
+            - --pass-basic-auth=false
+            - --pass-user-headers=true
+          envFrom:
+            - secretRef: {name: docs-auth-proxy-secrets}
+          ports: [{containerPort: 4180}]
+          readinessProbe:
+            httpGet: {path: /oauth2-admin/ping, port: 4180}
+            periodSeconds: 5
+            failureThreshold: 30
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            readOnlyRootFilesystem: true
+---
+apiVersion: v1
+kind: Service
+metadata: {name: docs-admin-proxy, namespace: docs}
+spec:
+  selector: {app: docs-admin-proxy}
+  ports: [{port: 4180, targetPort: 4180}]
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: docs-vib-xmob-cz, namespace: docs}
+spec:
+  secretName: docs-vib-xmob-cz-tls
+  issuerRef: {name: letsencrypt-prod, kind: ClusterIssuer}
+  dnsNames: [docs.vib.xmob.cz]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: docs
+  namespace: docs
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [docs.vib.xmob.cz]
+      secretName: docs-vib-xmob-cz-tls
+  rules:
+    - host: docs.vib.xmob.cz
+      http:
+        paths:
+          - path: /admin
+            pathType: Prefix
+            backend: {service: {name: docs-admin-proxy, port: {number: 4180}}}
+          - path: /oauth2-admin
+            pathType: Prefix
+            backend: {service: {name: docs-admin-proxy, port: {number: 4180}}}
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: docs-auth-proxy, port: {number: 4180}}}
