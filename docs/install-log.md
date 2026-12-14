@@ -146,3 +146,18 @@ Let's Encrypt. Realm `viberator`: registration off, password policy
 as default required action (MFA for everyone). Admin password only in
 /root/keycloak-admin-password. Verified OIDC discovery for the realm.
 OIDC clients are created by each component step (Forgejo, Open WebUI...).
+
+## 2026-12-14 Forgejo, runner, cosign (#8)
+
+Forgejo 17.0.3 rootless (`platform/manifests/forgejo.yaml`,
+`09-forgejo.sh`) in namespace forgejo, PostgreSQL backend, 30Gi PVC,
+https://git.vib.xmob.cz, registration disabled, Keycloak OIDC auth
+source `keycloak` (client in realm viberator), admin user
+`platform-admin` (password /root/forgejo-admin-password), packages/OCI
+registry and Actions enabled. Pods reach platform hostnames via
+hostAliases to the Traefik ClusterIP (public-IP hairpin is refused).
+Actions runner v12.13.3 (`10-runner-cosign.sh`) in sandbox under gVisor,
+host executor label ubuntu-latest, registered as pilot-sandbox idle.
+Cosign v3.1.6 on host, keypair generated: private /root/cosign.key,
+public committed as platform/cosign.pub. Verified healthz, version API,
+runner idle via admin API.

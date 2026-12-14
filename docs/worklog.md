@@ -40,3 +40,8 @@ deferred, app stack confirmed TS/React+Vite/Fastify/PostgreSQL/S3/OIDC.
 
 auth.vib.xmob.cz, realm viberator, groups, mandatory TOTP. Verified
 OIDC discovery.
+
+## 2026-12-14 #8 Forgejo
+
+git.vib.xmob.cz, Keycloak OIDC, registry+Actions on, runner pilot-sandbox
+idle in sandbox/gVisor, cosign keypair (public in repo).
