@@ -155,3 +155,22 @@ needs org team package write). E2E: access-approval built/scanned in
 CI, signed, digest PR merged, Fleet deployed
 ai-platform/access-approval@sha256:f9ec90c3..., health 200, cosign
 verify passes. ADR 0001; details in docs/install-log.md.
+
+## 2026-12-14 Kyverno admission policies (#15, phase 6 step 5)
+
+Kyverno v1.19.2 (chart 3.9.2, 21-kyverno.sh) enforcing ClusterPolicies
+on the workload namespaces only (webhook selector + policy matches;
+platform namespaces excluded): apps/preview images only from
+git.vib.xmob.cz/ai-platform by digest with a valid platform cosign
+signature, gVisor required in sandbox/agents/preview, no
+service-account token automount. PSS restricted stays with built-in
+Pod Security Admission, not duplicated. builder-auth-proxy moved
+under gVisor so agents needs no exception. Key finding: Kyverno's
+ClusterPolicy verifier cannot see cosign v3 bundle signatures on
+Forgejo (no referrers API), so release signing switched to the
+classic .sig tag format (sign.sh updated + synced, deployed
+access-approval digest re-signed once from the host). Audit-first
+rollout, then Enforce; 13 admission test cases pass (signed admitted,
+unsigned/foreign/tag-only/no-gVisor denied), all platform pods and
+hostnames healthy, test artifacts cleaned. Details in
+docs/install-log.md.

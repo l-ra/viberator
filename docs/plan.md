@@ -74,17 +74,26 @@ updated in batches. Last updated 2026-12-14.
 - #15 (partial) Pilot check: all pods Running, all platform hostnames
   answer https 200/302, gateway rejects no-key requests, cosign verify
   passes for the first app image.
+- #15/#6 Kyverno admission (phase 6 step 5, 2026-12-14): Kyverno
+  v1.19.2 (chart 3.9.2, 21-kyverno.sh) enforcing ClusterPolicies on
+  apps/preview/sandbox/agents only (platform namespaces outside the
+  webhook selector and the policy matches): app images only from
+  git.vib.xmob.cz/ai-platform by digest with a valid platform cosign
+  signature, gVisor required in sandbox/agents/preview, no
+  service-account token automount; PSS restricted stays with built-in
+  Pod Security Admission. Release signing switched to classic cosign
+  .sig tags (Kyverno ClusterPolicy verifier cannot see v3 bundles on
+  Forgejo). Audit-first rollout, then Enforce, 13 admission cases
+  verified. Migrate policies to CEL types before Kyverno 1.20.
 
 ## Phase 6 — hardening and pilot gaps
 
 Remaining known gaps from the install log, roughly in dependency order:
 
-1. #6/#15: Kyverno admission policies (reject unsigned images and
-   images from other registries, enforce gVisor for sandbox/preview).
-2. #4 remainder: ADR records in docs/adr/ for decisions already made
+1. #4 remainder: ADR records in docs/adr/ for decisions already made
    (ADR 0001 CI build/signing done 2026-12-14).
-3. Observability: light Prometheus/Grafana, short-retention logs.
-4. #11 remainder: off-VPS backups and restore test. Postponed by Lu
+2. Observability: light Prometheus/Grafana, short-retention logs.
+3. #11 remainder: off-VPS backups and restore test. Postponed by Lu
    2026-12-14; needed before real users. OpenBao unseal after restart
    is manual until then.
 
@@ -112,5 +121,5 @@ Remaining known gaps from the install log, roughly in dependency order:
 
 Original critical path #6 -> #11 (data) -> #7 -> #8 -> Fleet test ->
 #12 -> #13 -> #14 -> #15 is complete through #14, with #3 -> #9 fed in
-from the side. Remaining critical path: Kyverno admission -> #15
-acceptance tests -> pilot evaluation.
+from the side. Remaining critical path: #15 acceptance tests ->
+pilot evaluation.

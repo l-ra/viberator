@@ -83,6 +83,9 @@ spec:
   template:
     metadata: {labels: {app: builder-auth-proxy}}
     spec:
+      # gVisor like every other agents pod; enforced by Kyverno
+      # (21-kyverno.sh) for sandbox/agents/preview.
+      runtimeClassName: gvisor
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true

@@ -1,0 +1,78 @@
+# Kyverno namespace + network/RBAC scaffolding (#15, phase 6 step 5).
+# Applied by 21-kyverno.sh before the Helm release; the ClusterPolicies
+# live in kyverno-policies.yaml (applied after the CRDs exist).
+#
+# kyverno is a platform namespace: it is outside the webhook selector
+# and outside every policy match (see platform/values/kyverno.yaml).
+# Pod Security Standards: the chart's pods are restricted-clean
+# (non-root 65534, drop ALL, RuntimeDefault seccomp, read-only root
+# filesystem), so the namespace enforces restricted like the workload
+# namespaces.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kyverno
+  labels:
+    app.kubernetes.io/part-of: viberator
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+---
+# Egress only: DNS, HTTPS (Forgejo registry for signature
+# verification; git.vib.xmob.cz resolves to the host's public IP and
+# hairpins back to Traefik, verified from a pod; Sigstore TUF root
+# refresh also uses 443), and the Kubernetes API. The API service
+# 10.43.0.1:443 is DNATed by kube-proxy to the host IP:6443 and the
+# NetworkPolicy sees the translated destination (same pattern as
+# kube-api-egress.yaml; without the 6443 rule the admission
+# controller's init container cannot reach the API).
+# Ingress is left open for the admission webhook (9443, TLS with
+# client-certificate auth from the API server) and metrics.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: kyverno-egress, namespace: kyverno}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    # Traefik: host-IP/ClusterIP 443 is DNATed to the Traefik pod's
+    # 8443 in kube-system and the policy sees the translated port
+    # (same reason platform-public-egress lists 8443).
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
+      ports: [{protocol: TCP, port: 8443}]
+    - to: [{ipBlock: {cidr: 10.43.0.1/32}}]
+      ports: [{protocol: TCP, port: 443}]
+    - to: [{ipBlock: {cidr: 2.29.173.224/32}}]
+      ports: [{protocol: TCP, port: 6443}]
+    # Forgejo registry via Traefik on the host IP (same explicit
+    # ipBlock pattern as platform-public-egress; a port-only 443 rule
+    # did not pass this hairpin destination under kube-router).
+    - to: [{ipBlock: {cidr: 2.29.173.224/32}}]
+      ports: [{protocol: TCP, port: 443}]
+    - ports: [{protocol: TCP, port: 443}]
+---
+# The controllers read the registry-pull secret in this namespace to
+# fetch cosign signatures from the private Forgejo registry. Scoped to
+# that one secret; the chart's own ClusterRoles do not grant it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: kyverno-registry-pull-reader, namespace: kyverno}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [forgejo-pull]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: kyverno-registry-pull-reader, namespace: kyverno}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kyverno-registry-pull-reader
+subjects:
+  - {kind: ServiceAccount, name: kyverno-admission-controller, namespace: kyverno}
+  - {kind: ServiceAccount, name: kyverno-background-controller, namespace: kyverno}
+  - {kind: ServiceAccount, name: kyverno-reports-controller, namespace: kyverno}

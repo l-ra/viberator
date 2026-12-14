@@ -536,3 +536,109 @@ profile is node-local; buildah pinned 1.42.2 pending retest of newer
 versions in gVisor; required_approvals 0 until builder identity
 exists; old platform-admin/access-approval package versions remain in
 the registry (rollback), new releases go to ai-platform/.
+
+## 2026-12-14 Kyverno admission policies (#15, phase 6 step 5)
+
+Kyverno v1.19.2 (Helm chart 3.9.2, pinned in
+platform/bootstrap/21-kyverno.sh, idempotent, rerun verified;
+KYVERNO_AUDIT=1 applies the policies in Audit mode for rollouts).
+1.19 is the last release line that runs kyverno.io ClusterPolicy;
+1.20 removes it for the CEL policies.kyverno.io types, so the
+policies must be migrated before upgrading past 1.19. Namespace
+kyverno enforces PSS restricted (chart pods are restricted-clean).
+Replicas/resources for the single-node pilot (values in
+platform/values/kyverno.yaml): admission 2x (req 100m/256Mi, lim
+1/1Gi; two so the fail-closed webhook keeps an endpoint during
+rollouts), background/reports 1x (50m/128Mi, lim 500m/512Mi),
+cleanup 1x (25m/64Mi, lim 250m/256Mi). Observed usage ~65Mi per
+controller. Egress NetworkPolicy: DNS, Kubernetes API (10.43.0.1:443
+plus host-IP:6443 after kube-proxy DNAT, same pattern as
+kube-api-egress.yaml; without it the admission init container cannot
+reach the API), Traefik pod port 8443 in kube-system (host-IP:443
+hairpin to the Forgejo registry is DNATed there; a port-only 443
+rule did not pass), and 443 generally (registry + Sigstore TUF).
+
+Policies (platform/manifests/kyverno-policies.yaml, ClusterPolicy,
+failurePolicy Fail, webhook timeout 15s), rolled out audit-first
+against the running workloads, then Enforce:
+
+- viberator-app-images (apps/preview): every container/init/ephemeral
+  image must match git.vib.xmob.cz/ai-platform/<app>@sha256:<64 hex>
+  (JMESPath regex_match; Kyverno 1.19 conditions have no Match
+  operator) and carry a cosign signature by platform/cosign.pub
+  (verifyImages, required, mutateDigest false, ignoreTlog).
+  Registry credentials: the read-only registry-pull secret copied
+  into namespace kyverno by 21-kyverno.sh (rerun it after rotating
+  that token in 18), read access scoped by a Role to that one secret.
+- viberator-workload-isolation: runtimeClassName gvisor required in
+  sandbox/agents/preview; automountServiceAccountToken false
+  required in apps/preview/sandbox/agents (app template and all
+  existing workload pods already set it).
+- PSS restricted is NOT duplicated in Kyverno: built-in Pod Security
+  Admission already enforces it on apps/preview/sandbox/agents.
+  Kyverno adds only what PSA cannot express.
+- Platform namespaces (identity, forgejo, gateway, chat, data,
+  egress, observability, cert-manager, cattle-*, kube-system,
+  kyverno, default, platform, voice) are excluded twice: the
+  resource webhook namespaceSelector is In [apps, preview, sandbox,
+  agents] (verified live; the other Kyverno webhooks only match
+  Kyverno CRs), and the policy matches list only workload
+  namespaces. A Kyverno outage therefore cannot block platform pods;
+  it does block new pods in the workload namespaces (fail closed,
+  by design). Adding a workload namespace means updating both the
+  values selector and the policies. Server dry-run pod creation in
+  identity/data/default/kube-system confirmed unaffected.
+
+builder-auth-proxy moved under gVisor first (it was the only agents
+pod without it; manifest + rollout verified, builder hostname 302),
+so the agents rule needs no exception.
+
+Signature format change: Kyverno's ClusterPolicy verifier cannot see
+cosign v3 Sigstore-bundle signatures on the Forgejo registry (no OCI
+referrers API; bundle sits in a referrers fallback tag; both
+type Cosign and type SigstoreBundle reported no signatures for the
+deployed access-approval digest). Release signing therefore switched
+to the classic sha256-<digest>.sig tag format
+(--use-signing-config=false --new-bundle-format=false
+--tlog-upload=false; flags deprecated in cosign 3.1.6 but working;
+revisit when migrating to ImageValidatingPolicy on Kyverno 1.20,
+which reads bundles). sign.sh's already-signed check now looks for
+the .sig tag specifically so a bundle-only signature cannot slip
+through; synced to the platform-admin/release-signing repo via the
+Forgejo API (same content sync 20-ci-build-sign.sh performs; 20 was
+not rerun to avoid rebuilding the runner image). The already
+deployed access-approval digest was re-signed once in classic format
+from the host (cosign sign with /root/cosign.key, ci-release token
+login, docker logout afterwards; .sig tag present, cosign verify
+ok). signing-config.json is no longer used by sign.sh but stays in
+the release-signing repo sync list.
+
+Verified 2026-12-14: audit pass - all legitimate workloads pass
+(access-approval pod/deployment 3/3 including signature, builder,
+builder-auth-proxy, forgejo-runner 2/2), violations reported for
+test pods; PolicyReports also flag scaled-to-zero old ReplicaSets
+with pre-policy templates (noise, no running pods). Enforce pass,
+12/12 plus a dedicated unsigned-image case: signed digest admitted
+in apps and preview (with gVisor), existing unsigned image pushed
+to ai-platform/kyverno-probe denied by the signature rule
+(no signatures found; probe package deleted afterwards, tags
+empty), nonexistent digest denied, wrong-org unsigned runner digest
+denied, tag-only reference denied, foreign registry denied in apps
+and preview, sandbox/agents/preview pods without gVisor denied,
+sandbox pod with gVisor admitted and Running, missing
+automountServiceAccountToken denied. All test pods cleaned up.
+Afterwards: 37 pods Running + 3 Completed cluster-wide, existing
+access-approval pod untouched (0 restarts), hostnames
+auth 302 / git 200 / chat 200 / builder 302 / access-approval 200 /
+rancher 200. Backups before the change:
+/root/backups/{builder-auth-proxy,namespaces}-pre-kyverno-20261214.yaml
+(0600).
+
+Known gaps: ephemeral (debug) containers use the
+pods/ephemeralcontainers subresource, which the Pod-kind rules do
+not intercept (PSS restricted still applies there); verification
+results are cached by Kyverno, so a just-signed image can briefly
+still be denied (observed cache did not block the re-signed digest
+after a policy re-apply); Kyverno images are chart-pinned by tag,
+not digest; old ReplicaSet PolicyReport failures remain until those
+ReplicaSets are pruned.

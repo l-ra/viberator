@@ -1,0 +1,53 @@
+# Kyverno values (#15 hardening, phase 6 step 5). Chart 3.9.2 =
+# Kyverno v1.19.2, the last release line that still runs
+# kyverno.io ClusterPolicy (1.20 removes it in favour of the CEL
+# policies.kyverno.io types; migrating the policies is a prerequisite
+# for upgrading past 1.19). 1.19.2 is the security-patched release.
+#
+# The webhook only ever sees the workload namespaces. Platform
+# namespaces (identity, forgejo, gateway, chat, data, egress,
+# observability, cert-manager, cattle-*, kube-system, kyverno itself,
+# default, platform, voice) are outside the webhook selector, so a
+# Kyverno outage or a bad policy cannot block platform pods; the
+# ClusterPolicies additionally match only these namespaces. Adding a
+# new workload namespace means adding it here AND to the policies.
+config:
+  webhooks:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: [apps, preview, sandbox, agents]
+  # PolicyExceptions stay disabled (chart default): no per-pod escape
+  # hatch from the admission policies.
+
+# Registry credentials for image verification: the read-only
+# registry-pull secret that 21-kyverno.sh copies into this namespace
+# (same credential as the apps/preview pull secret, read:package only).
+existingImagePullSecrets:
+  - forgejo-pull
+
+# Single-node pilot (8 vCPU / 32 GB): two admission replicas so a
+# rollout/restart never leaves the fail-closed webhook without an
+# endpoint, one replica of each other controller, small limits.
+admissionController:
+  replicas: 2
+  container:
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {cpu: "1", memory: 1Gi}
+backgroundController:
+  replicas: 1
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {cpu: 500m, memory: 512Mi}
+cleanupController:
+  replicas: 1
+  resources:
+    requests: {cpu: 25m, memory: 64Mi}
+    limits: {cpu: 250m, memory: 256Mi}
+reportsController:
+  replicas: 1
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {cpu: 500m, memory: 512Mi}

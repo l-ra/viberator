@@ -1,0 +1,158 @@
+# Kyverno admission policies (#15 hardening, phase 6 step 5).
+# Applied by 21-kyverno.sh after the Helm release (CRDs must exist).
+#
+# Scope: only the workload namespaces apps/preview/sandbox/agents.
+# Platform namespaces (identity, forgejo, gateway, chat, data, egress,
+# observability, cert-manager, cattle-*, kube-system, kyverno, default,
+# platform, voice) are excluded twice over: the webhook
+# namespaceSelector (platform/values/kyverno.yaml) never calls Kyverno
+# for them, and the policy matches below list only workload
+# namespaces. Platform images come from upstream registries by tag and
+# platform pods do not all run under gVisor, so these rules must not
+# apply there; platform namespaces keep PSS baseline enforce with
+# restricted warn/audit instead.
+#
+# Pod Security Standards restricted is already enforced by the built-in
+# Pod Security Admission on apps/preview/sandbox/agents (namespace
+# labels in namespaces.yaml), so Kyverno deliberately does not
+# duplicate the PSS rule set. It adds what PSA cannot express: image
+# provenance, the gVisor runtime, and no service-account token.
+#
+# failurePolicy Fail: if Kyverno cannot be reached, pod creation in
+# the workload namespaces is denied rather than admitted unchecked.
+# Two admission replicas keep that from biting during rollouts.
+# Rollout was audit-first (failureAction Audit, verified against the
+# running workloads), then flipped to Enforce in this file.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: viberator-app-images
+  annotations:
+    policies.kyverno.io/title: App images only from the Forgejo registry, by digest, cosign-signed
+    policies.kyverno.io/category: Supply chain
+    policies.kyverno.io/severity: critical
+    policies.kyverno.io/description: >-
+      Pods in apps/preview may only run images from
+      git.vib.xmob.cz/ai-platform pinned by digest and signed with the
+      platform cosign key (platform/cosign.pub). Unsigned images,
+      tag-only references and images from any other registry or org
+      are denied.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  webhookConfiguration:
+    failurePolicy: Fail
+    timeoutSeconds: 15
+  rules:
+    - name: registry-and-digest
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaces: [apps, preview]
+      validate:
+        message: >-
+          image must be git.vib.xmob.cz/ai-platform/<app>@sha256:<digest>
+          (Forgejo registry, ai-platform org, pinned by digest)
+        foreach:
+          - list: request.object.spec.containers
+            deny:
+              conditions:
+                any:
+                  - key: "{{ regex_match('^git[.]vib[.]xmob[.]cz/ai-platform/[^@]+@sha256:[0-9a-f]{64}$', element.image) }}"
+                    operator: Equals
+                    value: false
+          - list: "request.object.spec.initContainers || `[]`"
+            deny:
+              conditions:
+                any:
+                  - key: "{{ regex_match('^git[.]vib[.]xmob[.]cz/ai-platform/[^@]+@sha256:[0-9a-f]{64}$', element.image) }}"
+                    operator: Equals
+                    value: false
+          - list: "request.object.spec.ephemeralContainers || `[]`"
+            deny:
+              conditions:
+                any:
+                  - key: "{{ regex_match('^git[.]vib[.]xmob[.]cz/ai-platform/[^@]+@sha256:[0-9a-f]{64}$', element.image) }}"
+                    operator: Equals
+                    value: false
+    - name: verify-cosign-signature
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaces: [apps, preview]
+      verifyImages:
+        - type: Cosign
+          imageReferences:
+            - "git.vib.xmob.cz/ai-platform/*"
+          # Every image must match imageReferences and carry a valid
+          # signature; the registry-and-digest rule above already
+          # rejects non-matching references, this is defence in depth.
+          required: true
+          # Images arrive digest-pinned (Fleet deploys by digest);
+          # never rewrite the reference.
+          mutateDigest: false
+          verifyDigest: true
+          failureAction: Enforce
+          imageRegistryCredentials:
+            secrets:
+              - kyverno/forgejo-pull
+          attestors:
+            - count: 1
+              entries:
+                - keys:
+                    # platform/cosign.pub; 21-kyverno.sh fails if this
+                    # drifts from that file. No transparency log: the
+                    # release-signing workflow signs with a signing
+                    # config without Rekor (private registry).
+                    publicKeys: |-
+                      -----BEGIN PUBLIC KEY-----
+                      MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEQbqLRBCZb6Jzsp/l8mwFtwXT/W6K
+                      2zHsOFB1pXa1q6al6KRfR8C0jH0YJ5t3uiqqD1QSPBRiGpaJEQ2zenLmnw==
+                      -----END PUBLIC KEY-----
+                    rekor:
+                      ignoreTlog: true
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: viberator-workload-isolation
+  annotations:
+    policies.kyverno.io/title: gVisor runtime and no service-account token in workload namespaces
+    policies.kyverno.io/category: Isolation
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/description: >-
+      Pods in sandbox/agents/preview must run under the gVisor
+      RuntimeClass; pods in apps/preview/sandbox/agents must not
+      automount a service-account token (nothing there talks to the
+      Kubernetes API).
+spec:
+  validationFailureAction: Enforce
+  background: true
+  webhookConfiguration:
+    failurePolicy: Fail
+    timeoutSeconds: 15
+  rules:
+    - name: require-gvisor
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaces: [sandbox, agents, preview]
+      validate:
+        message: "runtimeClassName must be gvisor in sandbox/agents/preview"
+        pattern:
+          spec:
+            runtimeClassName: gvisor
+    - name: no-service-account-token
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaces: [apps, preview, sandbox, agents]
+      validate:
+        message: "automountServiceAccountToken must be false in workload namespaces"
+        pattern:
+          spec:
+            automountServiceAccountToken: false

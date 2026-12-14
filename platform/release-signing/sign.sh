@@ -10,9 +10,10 @@
 #      matches the run commit,
 #   3. pushes the image to the Forgejo registry with the ci-release
 #      machine token (write collaborator on this app repo only) and
-#      cosign-signs the digest (key from Actions secret, signing-config
-#      without transparency log: private registry, verification uses
-#      the public key in this repo with --insecure-ignore-tlog),
+#      cosign-signs the digest (key from Actions secret, classic .sig
+#      format without transparency log: private registry, Kyverno
+#      admission verifies with the public key in this repo; see the
+#      signing block below for why not the bundle format),
 #   4. opens a digest PR updating chart/values.yaml. A human merges it;
 #      Fleet then deploys by digest. Already-deployed digests are skipped,
 #      so the schedule is idempotent.
@@ -68,15 +69,25 @@ while IFS= read -r app; do
   if printf '%s' "$values" | grep -q "$digest"; then
     echo "digest $digest already in chart/values.yaml, skip"; continue
   fi
-  # Sign if needed, then verify.
+  # Sign if needed, then verify. Classic .sig tag format, not the
+  # cosign v3 default Sigstore bundle: Kyverno's ClusterPolicy
+  # verifyImages (21-kyverno.sh) cannot discover bundle signatures on
+  # the Forgejo registry (no OCI referrers API; the bundle lands in a
+  # referrers fallback tag the verifier does not read, verified
+  # 2026-12-14: "no signatures found" for a bundle-signed image).
+  # No transparency log either (private registry, verification uses
+  # the public key with --insecure-ignore-tlog). The "already signed"
+  # check therefore looks for the classic .sig tag specifically: a
+  # bundle-only signature from the old workflow must not count.
   printf '%s' "$RELEASE_TOKEN" | cosign login git.vib.xmob.cz \
     --username ci-release --password-stdin
-  if cosign verify --key cosign.pub --insecure-ignore-tlog "$image" \
-       >/dev/null 2>&1; then
-    echo "already signed"
+  if curl -fsS -u "$AUTH" "https://git.vib.xmob.cz/v2/$app/tags/list" \
+       | grep -q "\"sha256-${digest#sha256:}.sig\""; then
+    echo "already signed (classic .sig tag present)"
   else
     COSIGN_PASSWORD="${COSIGN_PASSWORD:?}" cosign sign \
-      --key env://COSIGN_KEY --signing-config signing-config.json -y "$image"
+      --key env://COSIGN_KEY --use-signing-config=false \
+      --new-bundle-format=false --tlog-upload=false -y "$image"
   fi
   cosign verify --key cosign.pub --insecure-ignore-tlog "$image" >/dev/null
   echo "cosign verify ok: $image"
