@@ -19,9 +19,13 @@ updated in batches. Last updated 2026-12-14.
   domain allowlist, Pod Security Standards, gVisor RuntimeClass.
   Verified live from a sandbox pod. Note: kube-router policy sync for
   new pods lags ~15-30 s.
-- #11 (first half) Data foundation: CloudNativePG/PostgreSQL 18.7,
-  SeaweedFS S3, OpenBao (raft, kv-v2) + External Secrets,
-  ClusterSecretStore Valid. Off-VPS backups postponed by Lu.
+- #11 Data foundation + off-VPS backups: CloudNativePG/PostgreSQL
+  18.7, SeaweedFS S3, OpenBao (raft, kv-v2) + External Secrets,
+  ClusterSecretStore Valid. Since 2026-12-14: daily encrypted restic
+  backup (0.20.0, 23-backups.sh) to Hetzner Object Storage (nbg1),
+  7 daily / 4 weekly retention, metrics + BackupFailed/BackupStale
+  alerts, restore test passed on a temporary Hetzner server
+  (docs/backup-restore.md). OpenBao unseal after restart stays manual.
 - #7 Keycloak 26.8.2 at https://auth.vib.xmob.cz, realm viberator,
   groups ai-platform-admin/ai-builder/ai-user, TOTP required for
   everyone, registration off.
@@ -117,9 +121,9 @@ updated in batches. Last updated 2026-12-14.
 
 Remaining known gaps from the install log, roughly in dependency order:
 
-1. #11 remainder: off-VPS backups and restore test. Postponed by Lu
-   2026-12-14; needed before real users. OpenBao unseal after restart
-   is manual until then.
+1. (done 2026-12-14) #11 remainder: off-VPS backups and restore test,
+   see Done section. Remaining before real users: bootstrap admin,
+   data classification/retention, Fleet read-only git identity.
 
 ## Phase 7 — proof
 
@@ -135,7 +139,11 @@ Remaining known gaps from the install log, roughly in dependency order:
   at login; spike passed, CLIProxyAPI + agentgateway confirmed.
 - App stack: confirmed 2026-12-14 (TypeScript, React + Vite, Fastify,
   PostgreSQL, S3/SeaweedFS, OIDC via Keycloak).
-- Off-VPS backups: postponed by Lu 2026-12-14, target undecided.
+- Off-VPS backups: decided by Lu 2026-12-14 — Hetzner Object Storage
+  (bucket in nbg1, keys in /root/backup-s3.env), restic encrypted,
+  daily, 7 daily / 4 weekly. Restic password in
+  /root/restic-password + OpenBao kv/platform/restic; Lu should keep
+  his own copy (restore needs S3 keys + restic password).
 - Alert notifications: decided by Lu 2026-12-14 — alerts are not sent
   anywhere for now, Grafana visibility is enough for the pilot;
   Alertmanager receiver stays explicitly null.
@@ -148,5 +156,6 @@ Remaining known gaps from the install log, roughly in dependency order:
 
 Original critical path #6 -> #11 (data) -> #7 -> #8 -> Fleet test ->
 #12 -> #13 -> #14 -> #15 is complete, with #3 -> #9 fed in from the
-side. Pilot evaluation done (docs/pilot-evaluation.md). Remaining
-before real users: #11 backups + restore test; post-pilot: #16.
+side. Pilot evaluation done (docs/pilot-evaluation.md), backups +
+restore test done (#11). Remaining before real users: bootstrap
+admin and retention decisions; post-pilot: #16.

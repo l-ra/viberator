@@ -1,7 +1,8 @@
-# Alert rules (phase 6 step 7, issue #17). Alertmanager has no
-# external notification channel in the pilot (decision for Lu: e-mail,
-# webhook, chat); firing alerts are visible in Prometheus/Alertmanager
-# and on the Grafana dashboard until a channel is chosen.
+# Alert rules (phase 6 step 7, issue #17; backup alerts issue #11).
+# Alertmanager has no external notification channel in the pilot
+# (Lu decided 2026-12-14: alerts are not sent anywhere, Grafana
+# visibility is enough); firing alerts are visible in
+# Prometheus/Alertmanager and on the Grafana dashboard.
 groups:
   - name: viberator-pilot
     rules:
@@ -60,3 +61,21 @@ groups:
         annotations:
           summary: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }} has unavailable replicas"
           description: "Desired replicas exceed available replicas for more than 10 minutes."
+
+      - alert: BackupFailed
+        expr: viberator_backup_success == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Last viberator backup run failed"
+          description: "viberator-backup.service failed; check journalctl -u viberator-backup on the host."
+
+      - alert: BackupStale
+        expr: time() - viberator_backup_last_success_timestamp_seconds > 36 * 3600
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No successful viberator backup for over 36 hours"
+          description: "Last successful off-VPS backup is older than 36 hours; check viberator-backup.timer on the host."

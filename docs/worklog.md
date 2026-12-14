@@ -267,3 +267,14 @@ Alert notifications decided by Lu 2026-12-14: alerts are not sent
 anywhere for now, Grafana visibility is enough for the pilot;
 Alertmanager receiver stays explicitly null. This closes the open
 notification-channel decision from #17.
+
+## 2026-12-14 Backups + restore test done (#11)
+
+Lu placed Hetzner Object Storage credentials in
+/root/backup-s3.env. Daily encrypted restic backup to the nbg1
+bucket is live (timer, 7d/4w retention, metrics + alerts), first
+successful snapshot 58a3f2e5 (5.592 GiB), restic check clean.
+Restore test on a temporary Hetzner server passed all checks
+(PostgreSQL load, OpenBao unseal, Forgejo repos/registry, secret
+files); temp servers deleted. Runbook docs/backup-restore.md.
+Open: Lu keeps his own copy of restic password + S3 keys.

@@ -839,3 +839,48 @@ Known gaps unchanged: off-VPS backups/restore postponed (#11),
 OpenBao manual unseal, Fleet admin git secret, required_approvals
 0, one shared builder, no real user/bootstrap admin yet, retention
 undecided. See docs/pilot-evaluation.md.
+
+## 2026-12-14 Off-VPS backups + restore test (#11)
+
+Lu created a Hetzner Object Storage bucket (nbg1) and placed S3
+credentials in /root/backup-s3.env (0600). Installed restic 0.20.0
+(pinned, SHA256-verified) via platform/bootstrap/23-backups.sh;
+job platform/backup/viberator-backup.sh installed to
+/usr/local/bin/viberator-backup, systemd timer daily 03:30 UTC
+(+30m random delay, persistent). Restic password generated to
+/root/restic-password (0600) and stored in OpenBao
+kv/platform/restic. Endpoint forced to https, region derived from
+the endpoint host (AWS_REGION in the env file had a typo).
+
+Snapshot content: pg_dumpall (all databases), OpenBao raft
+snapshot, k3s etcd snapshot + config, Rancher volume tar (container
+paused), k8s resources incl. secrets, all /root secret files, PVC
+trees for Forgejo (repos+registry), SeaweedFS, CLIProxyAPI auth,
+Open WebUI, builder workspace, Grafana. Excluded: Prometheus/Loki
+data, PostgreSQL/OpenBao PVCs (dump/snapshot cover them).
+Retention 7 daily / 4 weekly with prune. Metrics via node-exporter
+textfile collector (viberator_backup_*), alerts BackupFailed and
+BackupStale (>36h); receiver stays null per Lu's decision.
+
+First runs: snapshot 2871fedb (OpenBao step failed, snapshot save
+to stdout unsupported; fixed to save in pod + cat), then 58a3f2e5
+status=0 in 39s, 933 files, 5.592 GiB restore size. restic check
+--read-data-subset=5%: no errors. Prometheus query
+viberator_backup_success=1, both backup alerts loaded.
+
+Restore test on a temporary Hetzner server (cpx62 hel1; smaller
+types unavailable in EU / dedicated-core limit; SSH from the pilot
+via a dedicated key in cloud-init): platform/backup/restore-test.sh
+restored latest snapshot and verified PostgreSQL dump load
+(databases keycloak/forgejo/openwebui/gateway/app_access_approval,
+keycloak 101 tables), OpenBao raft snapshot restore + unseal with
+the backed-up key (kv/platform 3 entries), Forgejo 4 git
+repositories + 62 registry/package files, SeaweedFS tree, etcd
+snapshot, Rancher tar, root secret files. Result PASS. Temporary
+servers deleted and verified gone (two cpx62, ~0.43 EUR total).
+Runbook: docs/backup-restore.md.
+
+Known gaps: restore needs S3 keys + restic password kept outside
+the pilot (Lu to store his copy); OpenBao unseal manual; file trees
+copied live (DB dump/raft/etcd snapshots are the consistent core);
+no full-platform rebuild test yet, component-level restore only.

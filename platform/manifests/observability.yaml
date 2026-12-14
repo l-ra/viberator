@@ -327,6 +327,8 @@ spec:
             - --collector.diskstats
             - --collector.uname
             - --collector.time
+            - --collector.textfile
+            - --collector.textfile.directory=/host/var/lib/node_exporter/textfile
             - --collector.vmstat
             - --collector.stat
             - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run/k3s/.+|var/lib/docker/.+|var/lib/kubelet/.+)($|/)
