@@ -56,7 +56,7 @@ spec:
       containers:
         - name: opencode
           image: ghcr.io/anomalyco/opencode:2.5.1
-          args: ["web", "--hostname", "0.0.0.0", "--port", "4096"]
+          args: ["serve", "--hostname", "0.0.0.0", "--port", "4096"]
           workingDir: /workspace
           env:
             - {name: HOME, value: /workspace}
