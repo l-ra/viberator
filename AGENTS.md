@@ -26,9 +26,11 @@ in the same commit or pull request that makes the change.
   or its status changes. plan.md is the source of truth for current
   status; the pilot dashboard reads it, so a stale plan.md means a
   stale dashboard.
-- Update the relevant GitHub issue with what was done and what remains.
-  Issue writes through the connector each need Lu's approval, so batch
-  them for when Lu is present; until then plan.md carries the status.
+- Update the relevant GitHub issue with what was done and what remains,
+  in the same step as plan.md. Muse does this without per-write
+  approval through a scoped issues-only token (custom.github-issues
+  helper); close an issue only when its acceptance criteria are met,
+  otherwise comment with what remains.
 - Documentation language is English; issue discussion may be Czech.
 
 ## Working conventions

@@ -87,3 +87,9 @@ phase 6, proof as phase 7); it had not been updated during
 implementation, so the dashboard showed stale status. AGENTS.md now
 requires updating plan.md in the same commit as worklog/install log.
 GitHub issues still all open; to be updated in a batch with Lu.
+
+## 2026-12-14 Issues without per-write approval
+
+Lu provided a scoped issues-only token (stored in Muse's Secure
+Vault, not in this repo). Issue status updates now happen in the
+same step as plan.md, no batching for approval. AGENTS.md updated.
