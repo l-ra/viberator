@@ -1,0 +1,229 @@
+# OIDC proxy in front of the builder agent (#13 remainder).
+# oauth2-proxy v7.15.6 authenticates against Keycloak (realm viberator),
+# only groups ai-builder / ai-platform-admin get through, and injects the
+# OpenCode server password as HTTP Basic Auth server-side so users never
+# see or type it. OpenCode checks the basic-auth username too (it must be
+# "opencode") and oauth2-proxy would send the Keycloak subject as the
+# username, so a small nginx sidecar in the same pod rewrites the
+# Authorization header to the fixed OpenCode credentials; oauth2-proxy
+# talks to it on loopback and the sidecar port is not reachable from
+# other pods (NetworkPolicy below only opens 4180 from Traefik). The
+# real identity travels in X-Forwarded-Email/-Preferred-Username.
+# Secrets (OIDC client secret, cookie secret, base64 basic-auth value)
+# come from OpenBao kv/platform/builder-auth-proxy via External
+# Secrets, never from git.
+#
+# OIDC discovery is skipped on purpose: the browser is redirected to the
+# public Keycloak URL, but token/JWKS/userinfo calls go to the in-cluster
+# Keycloak service, so the proxy needs no internet egress. The issuer
+# claim stays https://auth.vib.xmob.cz/realms/viberator (KC_HOSTNAME).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: builder-auth-proxy-secrets, namespace: agents}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {name: openbao, kind: ClusterSecretStore}
+  target: {name: builder-auth-proxy-secrets, creationPolicy: Owner}
+  data:
+    - secretKey: OAUTH2_PROXY_CLIENT_SECRET
+      remoteRef: {key: platform/builder-auth-proxy, property: OAUTH2_PROXY_CLIENT_SECRET}
+    - secretKey: OAUTH2_PROXY_COOKIE_SECRET
+      remoteRef: {key: platform/builder-auth-proxy, property: OAUTH2_PROXY_COOKIE_SECRET}
+---
+# Separate secret so the basic-auth value is only in the sidecar env,
+# not in the oauth2-proxy container env.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: builder-auth-injector-secret, namespace: agents}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {name: openbao, kind: ClusterSecretStore}
+  target: {name: builder-auth-injector-secret, creationPolicy: Owner}
+  data:
+    - secretKey: BUILDER_BASIC_AUTH
+      remoteRef: {key: platform/builder-auth-proxy, property: BUILDER_BASIC_AUTH}
+---
+# nginx sidecar: injects the fixed OpenCode basic-auth credentials.
+# ${BUILDER_BASIC_AUTH} is substituted from the secret at container
+# start (NGINX_ENVSUBST_FILTER limits envsubst to that one variable).
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: builder-auth-injector, namespace: agents}
+data:
+  default.conf.template: |
+    server {
+        listen 8080;
+        location / {
+            proxy_pass http://builder.agents.svc.cluster.local:4096;
+            proxy_http_version 1.1;
+            proxy_set_header Host $http_host;
+            proxy_set_header Authorization "Basic ${BUILDER_BASIC_AUTH}";
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $connection_upgrade;
+            proxy_buffering off;
+            proxy_cache off;
+            proxy_read_timeout 3600s;
+            proxy_send_timeout 3600s;
+            client_max_body_size 64m;
+        }
+    }
+  upgrade-map.conf: |
+    map $http_upgrade $connection_upgrade {
+        default upgrade;
+        '' close;
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: builder-auth-proxy, namespace: agents}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: builder-auth-proxy}}
+  template:
+    metadata: {labels: {app: builder-auth-proxy}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 2000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: oauth2-proxy
+          image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+          args:
+            - --provider=oidc
+            - --oidc-issuer-url=https://auth.vib.xmob.cz/realms/viberator
+            - --skip-oidc-discovery=true
+            - --login-url=https://auth.vib.xmob.cz/realms/viberator/protocol/openid-connect/auth
+            - --redeem-url=http://keycloak.identity:8080/realms/viberator/protocol/openid-connect/token
+            - --oidc-jwks-url=http://keycloak.identity:8080/realms/viberator/protocol/openid-connect/certs
+            - --profile-url=http://keycloak.identity:8080/realms/viberator/protocol/openid-connect/userinfo
+            - --client-id=builder-auth-proxy
+            - --redirect-url=https://builder.vib.xmob.cz/oauth2/callback
+            - --scope=openid profile email
+            - --code-challenge-method=S256
+            - --email-domain=*
+            - --allowed-group=ai-builder
+            - --allowed-group=ai-platform-admin
+            - --oidc-groups-claim=groups
+            - --upstream=http://127.0.0.1:8080
+            - --http-address=0.0.0.0:4180
+            - --reverse-proxy=true
+            - --trusted-proxy-ip=10.42.0.0/24
+            - --skip-provider-button=true
+            - --whitelist-domain=builder.vib.xmob.cz
+            - --cookie-secure=true
+            - --cookie-samesite=lax
+            - --cookie-expire=12h
+            - --cookie-refresh=1h
+            - --pass-basic-auth=false
+            - --pass-user-headers=true
+            - --api-route=^/api/
+            - --flush-interval=100ms
+          envFrom:
+            - secretRef: {name: builder-auth-proxy-secrets}
+          ports: [{containerPort: 4180}]
+          readinessProbe:
+            httpGet: {path: /ping, port: 4180}
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: {path: /ping, port: 4180}
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            readOnlyRootFilesystem: true
+        - name: auth-injector
+          image: nginxinc/nginx-unprivileged:1.31.7-alpine
+          env:
+            - {name: NGINX_ENVSUBST_FILTER, value: BUILDER_BASIC_AUTH}
+            - name: BUILDER_BASIC_AUTH
+              valueFrom: {secretKeyRef: {name: builder-auth-injector-secret, key: BUILDER_BASIC_AUTH}}
+          ports: [{containerPort: 8080}]
+          readinessProbe:
+            tcpSocket: {port: 8080}
+            periodSeconds: 5
+            failureThreshold: 30
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+          securityContext:
+            runAsUser: 101
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: injector-config, mountPath: /etc/nginx/templates/default.conf.template, subPath: default.conf.template}
+            - {name: injector-config, mountPath: /etc/nginx/conf.d/upgrade-map.conf, subPath: upgrade-map.conf}
+      volumes:
+        - name: injector-config
+          configMap: {name: builder-auth-injector}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: builder-auth-proxy, namespace: agents}
+spec:
+  selector: {app: builder-auth-proxy}
+  ports: [{port: 4180, targetPort: 4180}]
+---
+# The builder pod accepts traffic only from the OIDC proxy pod. The
+# namespace default-deny no longer allows blanket intra-namespace
+# ingress, so this is the only ingress path to OpenCode.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: builder-ingress, namespace: agents}
+spec:
+  podSelector: {matchLabels: {app: builder}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app: builder-auth-proxy}}
+      ports: [{protocol: TCP, port: 4096}]
+---
+# Builder egress, previously the namespace-wide default-deny allowances,
+# now scoped to the builder pod: gateway (LLM), Forgejo (git), egress
+# proxy (allowlisted internet), data/identity for future agent state.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: builder-egress, namespace: agents}
+spec:
+  podSelector: {matchLabels: {app: builder}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: data}}}]
+      ports: [{protocol: TCP, port: 5432}, {protocol: TCP, port: 8333}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: identity}}}]
+      ports: [{protocol: TCP, port: 8080}, {protocol: TCP, port: 8443}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gateway}}}]
+      ports: [{protocol: TCP, port: 4000}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: forgejo}}}]
+      ports: [{protocol: TCP, port: 3000}, {protocol: TCP, port: 22}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: egress}}}]
+      ports: [{protocol: TCP, port: 3128}]
+---
+# Proxy: ingress only from Traefik (kube-system), egress only to
+# Keycloak (token/JWKS/userinfo) and to the builder pod.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: builder-auth-proxy, namespace: agents}
+spec:
+  podSelector: {matchLabels: {app: builder-auth-proxy}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
+      ports: [{protocol: TCP, port: 4180}]
+  egress:
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: identity}}}]
+      ports: [{protocol: TCP, port: 8080}]
+    - to:
+        - podSelector: {matchLabels: {app: builder}}
+      ports: [{protocol: TCP, port: 4096}]

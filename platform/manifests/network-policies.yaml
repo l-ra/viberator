@@ -253,6 +253,10 @@ spec:
     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: egress}}}]
       ports: [{protocol: TCP, port: 3128}]
 ---
+# Agents: no blanket intra-namespace ingress/egress. The builder pod is
+# reachable only from the OIDC proxy pod and each pod carries its own
+# egress policy (builder-auth-proxy.yaml); default-deny here only lets
+# Traefik (kube-system) reach the proxy port and DNS out.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -262,22 +266,11 @@ spec:
   podSelector: {}
   policyTypes: [Ingress, Egress]
   ingress:
-    - from: [{podSelector: {}}]
     - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
+      ports: [{protocol: TCP, port: 4180}]
   egress:
     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
       ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
-    - to: [{podSelector: {}}]
-    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: data}}}]
-      ports: [{protocol: TCP, port: 5432}, {protocol: TCP, port: 8333}]
-    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: identity}}}]
-      ports: [{protocol: TCP, port: 8080}, {protocol: TCP, port: 8443}]
-    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gateway}}}]
-      ports: [{protocol: TCP, port: 8080}, {protocol: TCP, port: 4000}, {protocol: TCP, port: 8443}]
-    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: forgejo}}}]
-      ports: [{protocol: TCP, port: 3000}, {protocol: TCP, port: 22}]
-    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: egress}}}]
-      ports: [{protocol: TCP, port: 3128}]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

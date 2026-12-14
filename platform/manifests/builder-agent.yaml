@@ -1,6 +1,9 @@
 # Builder agent (#13): OpenCode server in agents ns under gVisor.
 # Managed config pins provider to agentgateway; builder virtual key only.
-# Web UI password in secret builder-secrets (OIDC proxy TODO).
+# Web UI password in secret builder-secrets; users reach the UI only
+# through the OIDC proxy (builder-auth-proxy.yaml), which injects that
+# password server-side. Ingress below points at the proxy, and the
+# builder pod accepts traffic only from the proxy pod.
 apiVersion: v1
 kind: ConfigMap
 metadata: {name: builder-config, namespace: agents}
@@ -115,4 +118,4 @@ spec:
         paths:
           - path: /
             pathType: Prefix
-            backend: {service: {name: builder, port: {number: 4096}}}
+            backend: {service: {name: builder-auth-proxy, port: {number: 4180}}}

@@ -362,3 +362,68 @@ Forgejo admin basic auth for cloning app repos — a read:repository service
 identity is a separate hardening step. registry-pull's account holds read
 collaborator on app repos; only the token scope keeps that to packages, so
 the account password must stay unused (0600 on host, never in a secret).
+
+## 2026-12-14 OIDC proxy in front of the builder agent (#13, phase 6 step 3)
+
+oauth2-proxy v7.15.6 (quay.io/oauth2-proxy/oauth2-proxy) in namespace
+agents in front of OpenCode, https://builder.vib.xmob.cz ingress now
+points at the proxy (4180), not at the builder service.
+19-builder-auth-proxy.sh (idempotent, rerun verified) creates the
+Keycloak confidential client builder-auth-proxy (standard flow + PKCE
+S256, direct grants and service accounts off, groups mapper), stores
+the client secret, cookie secret and the base64 basic-auth value in
+OpenBao kv/platform/builder-auth-proxy (host copies in
+/root/builder-auth-proxy-{oidc,cookie}-secret 0600, server password
+stays in /root/builder-server-password), and External Secrets syncs
+two secrets: OAUTH2_PROXY_* for the proxy container and
+BUILDER_BASIC_AUTH only for the sidecar. Only groups ai-builder and
+ai-platform-admin pass (--allowed-group, groups claim); cookie 12 h,
+refresh 1 h, /api/ is an api-route (401 instead of a login redirect
+for unauthenticated API calls), flush-interval 100 ms for SSE.
+
+The OpenCode server password stays as a second layer and is injected
+server-side, so users never type it. oauth2-proxy alone cannot inject
+it: its basic-auth username would be the Keycloak subject, and
+OpenCode checks the username too (must be "opencode"; verified 401
+with any other username). A hardcoded preferred_username claim mapper
+was tried first and does not help, because oauth2-proxy takes the
+basic-auth username from the session user (sub), not from
+preferred_username. So the proxy pod carries an nginx sidecar
+(nginxinc/nginx-unprivileged:1.31.7-alpine) on loopback 8080 that
+rewrites Authorization to the fixed OpenCode credentials
+(envsubst from the secret, NGINX_ENVSUBST_FILTER limited to that one
+variable); oauth2-proxy upstream is 127.0.0.1:8080, pass-basic-auth
+off, real identity in X-Forwarded-Email/-Preferred-Username. OIDC
+discovery is skipped: browser redirect goes to the public Keycloak
+URL, token/JWKS/userinfo go to keycloak.identity:8080 in-cluster, so
+the proxy needs no internet egress and the issuer claim stays
+https://auth.vib.xmob.cz/realms/viberator.
+
+Network: agents default-deny no longer allows blanket
+intra-namespace ingress/egress (Traefik -> proxy port 4180 and DNS
+only); builder-ingress allows the builder pod only from the proxy
+pod on 4096, builder-egress scopes the old namespace egress
+allowances to the builder pod (gateway 4000, forgejo 3000/22, egress
+proxy 3128, data, identity), builder-auth-proxy policy allows proxy
+egress only to identity:8080 and the builder pod. The sidecar port
+8080 is reachable only on pod loopback.
+
+Verified end to end with throwaway Keycloak users (full auth-code
+flow, deleted afterwards, deletion verified; direct grants never
+enabled): unauthenticated / -> 302 to Keycloak, unauthenticated
+/api/config -> 401; ai-builder user -> 200, /api/config 200 JSON
+without typing the server password, /oauth2/userinfo shows the real
+email/groups/preferred username, /api/event SSE streams
+server.connected through proxy+sidecar (OpenCode UI streaming
+transport; websocket upgrade headers are configured in both proxies);
+ai-user-only user -> 403 after Keycloak login. Direct access to
+builder.agents:4096, builder-auth-proxy.agents:4180 and :8080 from
+throwaway pods in namespaces apps and agents (after kube-router
+policy sync) all refused. Builder egress intact (gateway 401
+without key, Forgejo health pass), all pods Running, all platform
+hostnames 200/302, ExternalSecrets SecretSynced. Backups before the
+change: /root/backups/{builder,netpol}-pre-oidc-20261214-110435.yaml
+(0600). Rotating the server password = rerun 16, then 19. Residual:
+one shared OpenCode instance/workspace for all builders (per-user
+instances are a later step), session cookie holds OAuth tokens
+(12 h expiry, 1 h refresh re-checks groups).

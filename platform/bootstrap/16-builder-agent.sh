@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Builder agent (#13)
+# Builder agent (#13). The ingress in builder-agent.yaml points at the
+# OIDC proxy, so run 19-builder-auth-proxy.sh after this script (and
+# again after rotating the server password).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 [ -f /root/builder-server-password ] || { printf %s "$(openssl rand -hex 24)" > /root/builder-server-password; chmod 600 /root/builder-server-password; }

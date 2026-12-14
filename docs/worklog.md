@@ -125,3 +125,18 @@ collaborator on app repos (packages are linked to the private repo), pull
 secret in apps+preview; push/git/API with the token fail, kubelet pull
 with imagePullPolicy=Always verified. Throwaway app identity-test
 provisioned and fully cleaned up. Details in docs/install-log.md.
+
+## 2026-12-14 OIDC proxy in front of builder (#13, phase 6 step 3)
+
+Builder UI is no longer protected only by the shared server password:
+oauth2-proxy v7.15.6 + nginx auth-injector sidecar in namespace
+agents, Keycloak login, only ai-builder/ai-platform-admin, server
+password injected server-side from OpenBao/External Secrets (users
+never type it; sidecar needed because OpenCode checks the basic-auth
+username and oauth2-proxy would send the Keycloak subject). Builder
+pod reachable only from the proxy pod; agents namespace lost its
+blanket intra-namespace allowances. E2E with throwaway users:
+unauth 302 to Keycloak, ai-builder 200 + /api/config 200 + SSE
+streaming, ai-user 403, direct service access from apps/agents
+refused, test users deleted. #13 criteria complete. Details in
+docs/install-log.md.

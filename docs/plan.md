@@ -49,8 +49,11 @@ updated in batches. Last updated 2026-12-14.
   (18-registry-pull.sh) instead of Forgejo admin in the pull secret.
 - #13 Builder agent: OpenCode serve in namespace agents under gVisor,
   managed config pinning the provider to agentgateway with the builder
-  virtual key, https://builder.vib.xmob.cz. OIDC proxy still TODO
-  (server password for now).
+  virtual key, https://builder.vib.xmob.cz behind an OIDC proxy
+  (oauth2-proxy v7.15.6 + nginx auth-injector sidecar, 2026-12-14):
+  Keycloak login, only ai-builder/ai-platform-admin, OpenCode server
+  password injected server-side from OpenBao, builder pod reachable
+  only from the proxy pod.
 - #14 First app access-approval live at
   https://access-approval.vib.xmob.cz, deployed by Fleet, image
   cosign-signed and verified, admin endpoints require the
@@ -75,20 +78,18 @@ Remaining known gaps from the install log, roughly in dependency order:
    the sandbox instead of on the host; Trivy scan in CI.
 2. #6/#15: Kyverno admission policies (reject unsigned images and
    images from other registries, enforce gVisor for sandbox/preview).
-3. #13 remainder: OIDC proxy in front of the builder agent instead of
-   the shared server password.
-4. #4 remainder: ADR records in docs/adr/ for decisions already made.
-5. Observability: light Prometheus/Grafana, short-retention logs.
-6. #11 remainder: off-VPS backups and restore test. Postponed by Lu
+3. #4 remainder: ADR records in docs/adr/ for decisions already made.
+4. Observability: light Prometheus/Grafana, short-retention logs.
+5. #11 remainder: off-VPS backups and restore test. Postponed by Lu
    2026-12-14; needed before real users. OpenBao unseal after restart
    is manual until then.
 
 ## Phase 7 — proof
 
-7. #15 Security acceptance tests and pilot evaluation, completed:
+6. #15 Security acceptance tests and pilot evaluation, completed:
    egress and isolation tests, budget behaviour, approval flow end to
    end, backup restore test (once backups land).
-8. #16 Post-pilot: Pi/Codex adapters, voice channel, Rancher migration
+7. #16 Post-pilot: Pi/Codex adapters, voice channel, Rancher migration
     to a management cluster.
 
 ## Decisions
