@@ -169,3 +169,16 @@ platform-admin/fleet-test in Forgejo with bundle/configmap.yaml,
 basic-auth secret forgejo-fleet in Rancher fleet-default, GitRepo
 fleet-test targeting cluster label env=pilot. Verified ConfigMap
 fleet-test deployed by Fleet into namespace apps of viberator-pilot.
+
+## 2026-12-14 agentgateway + CLIProxyAPI (#9, spike #3 pending)
+
+agentgateway v1.6.0 standalone (cr.agentgateway.dev/agentgateway:v1.6.0)
+in namespace gateway, PostgreSQL database gateway for budgets/logs,
+virtual keys chat (2M tokens/day) and builder (5M/day) in
+/root/gateway-*-key, strict apiKey mode, allowedModels *, upstream
+CLIProxyAPI v8.1.25 (eceasy/cli-proxy-api) at cliproxy.gateway:8317,
+auth PVC cliproxy-auth. Only gateway namespace may egress 443 to
+internet (LLM providers). Verified: no key -> 401 from chat namespace
+(after kube-router policy sync lag ~15-30s for new pods).
+Codex OAuth device login NOT done yet: needs Lu to approve device code:
+kubectl -n gateway exec -it deploy/cliproxy -- /CLIProxyAPI/CLIProxyAPI --config /config/config.yaml --codex-device-login

@@ -49,3 +49,8 @@ idle in sandbox/gVisor, cosign keypair (public in repo).
 ## 2026-12-14 Fleet test
 
 GitRepo from Forgejo deployed test ConfigMap to apps namespace. #5 done.
+
+## 2026-12-14 Gateway up, spike waiting on Lu
+
+agentgateway + CLIProxyAPI running, virtual keys issued. Spike #3 needs
+Lu: approve Codex device-login code with his ChatGPT Plus account.
