@@ -27,7 +27,7 @@ spec:
       containers:
         - name: cliproxy
           image: eceasy/cli-proxy-api:v8.1.25
-          args: ["--config", "/config/config.yaml"]
+          command: ["/CLIProxyAPI/CLIProxyAPI", "--config", "/config/config.yaml"]
           env:
             - {name: HOME, value: /data}
           ports:
