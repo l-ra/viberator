@@ -222,3 +222,11 @@ verify passes for first app image. Not done: Kyverno admission,
 Trivy in CI, runner docker backend, per-app S3 identity, read-only
 registry pull token, approval provisioning wiring, backups (deferred
 by Lu), LLM end-to-end (spike login pending).
+
+## 2026-12-14 Codex device login (spike #3)
+
+Ran --codex-device-login in the cliproxy pod; Lu approved in the
+browser. Auth file persisted on cliproxy-auth PVC; cliproxy rollout
+restart loads it (1 auth entry, auto-refresh on). Verified:
+POST /v1/chat/completions via agentgateway with chat virtual key,
+models gpt-6-sol and gpt-5.6-sol, both answered with usage.

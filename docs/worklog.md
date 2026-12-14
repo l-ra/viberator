@@ -70,3 +70,12 @@ LLM path pending spike login. Next: #13 builder agent, #15 tests.
 
 All components running. Remaining blocker for LLM path: Codex device
 login approval by Lu. Then verify chat/builder model calls, budgets.
+
+## 2026-12-14 Codex OAuth spike done (#3)
+
+Device login approved by Lu; credentials stored on the cliproxy-auth
+PVC. After a cliproxy restart the auth entry loaded (1 client) and
+chat completions through agentgateway with the chat virtual key
+returned successfully (gpt-6-sol, gpt-5.6-sol; usage reported).
+Note: model names come from the upstream account catalog, not the
+agentgateway catalog expansion; unknown names return model_not_found.
