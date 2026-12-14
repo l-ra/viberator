@@ -1,0 +1,98 @@
+# Forgejo 17.0.3 rootless, PostgreSQL, OCI registry enabled (#8).
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: git-vib-xmob-cz-tls, namespace: forgejo}
+spec:
+  secretName: git-vib-xmob-cz-tls
+  dnsNames: [git.vib.xmob.cz]
+  issuerRef: {name: letsencrypt-prod, kind: ClusterIssuer}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: forgejo-data, namespace: forgejo}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources: {requests: {storage: 30Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: forgejo, namespace: forgejo}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: forgejo}}
+  template:
+    metadata: {labels: {app: forgejo}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: forgejo
+          image: codeberg.org/forgejo/forgejo:17.0.3-rootless
+          env:
+            - {name: FORGEJO__server__DOMAIN, value: git.vib.xmob.cz}
+            - {name: FORGEJO__server__ROOT_URL, value: "https://git.vib.xmob.cz/"}
+            - {name: FORGEJO__server__HTTP_PORT, value: "3000"}
+            - {name: FORGEJO__server__SSH_DOMAIN, value: git.vib.xmob.cz}
+            - {name: FORGEJO__server__DISABLE_SSH, value: "true"}
+            - {name: FORGEJO__database__DB_TYPE, value: postgres}
+            - {name: FORGEJO__database__HOST, value: "postgres-rw.data:5432"}
+            - {name: FORGEJO__database__NAME, value: forgejo}
+            - {name: FORGEJO__database__USER, value: forgejo}
+            - name: FORGEJO__database__PASSWD
+              valueFrom: {secretKeyRef: {name: forgejo-db, key: password}}
+            - {name: FORGEJO__security__INSTALL_LOCK, value: "true"}
+            - name: FORGEJO__security__SECRET_KEY
+              valueFrom: {secretKeyRef: {name: forgejo-secrets, key: secret-key}}
+            - name: FORGEJO__security__INTERNAL_TOKEN
+              valueFrom: {secretKeyRef: {name: forgejo-secrets, key: internal-token}}
+            - {name: FORGEJO__service__DISABLE_REGISTRATION, value: "true"}
+            - {name: FORGEJO__openid__ENABLE_OPENID_SIGNIN, value: "false"}
+            - {name: FORGEJO__oauth2_client__ENABLE_AUTO_REGISTRATION, value: "true"}
+            - {name: FORGEJO__oauth2_client__USERNAME, value: userid}
+            - {name: FORGEJO__packages__ENABLED, value: "true"}
+            - {name: FORGEJO__actions__ENABLED, value: "true"}
+            - {name: FORGEJO__repository__DEFAULT_PRIVATE, value: private}
+          ports:
+            - {containerPort: 3000, name: http}
+          readinessProbe:
+            httpGet: {path: /api/healthz, port: 3000}
+            periodSeconds: 10
+            failureThreshold: 30
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/gitea}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: forgejo-data}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: forgejo, namespace: forgejo}
+spec:
+  selector: {app: forgejo}
+  ports:
+    - {name: http, port: 3000, targetPort: 3000}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata: {name: forgejo, namespace: forgejo}
+spec:
+  entryPoints: [websecure]
+  routes:
+    - match: Host(`git.vib.xmob.cz`)
+      kind: Rule
+      services:
+        - {name: forgejo, port: 3000}
+  tls:
+    secretName: git-vib-xmob-cz-tls
