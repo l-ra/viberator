@@ -86,3 +86,11 @@ and firewall kept) or `resume` (recreate from the snapshot with the same
 IP). Ids are cached in `scripts/hetzner-state.json` and rediscovered
 from the API by name/labels when missing. While paused, only the
 snapshot and the primary IP are billed.
+
+## 2026-12-14 Human admin user
+
+`platform/bootstrap/04-admin-user.sh` creates user `lu` on the pilot
+host with Lu's SSH public key and passwordless sudo
+(`/etc/sudoers.d/lu`). The same public key is uploaded to the Hetzner
+project as `lu` so fresh provisions inject it for root as well. Muse
+keeps its own separate key; identities are not shared.
