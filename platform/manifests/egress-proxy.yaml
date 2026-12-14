@@ -43,7 +43,7 @@ spec:
       containers:
         - name: squid
           image: ubuntu/squid:7.2-26.04_stable
-          command: ["/usr/sbin/squid", "-f", "/etc/squid/squid.conf", "-N"]
+          command: ["/usr/sbin/squid-gnutls", "-f", "/etc/squid/squid.conf", "-N"]
           ports:
             - containerPort: 3128
           readinessProbe:
