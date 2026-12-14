@@ -10,7 +10,7 @@ cd "$(dirname "$0")/../.."
 DB_PASS="$(cat /root/keycloak-db-password)"
 
 # Database and role (superuser via CNPG secret in data namespace).
-k3s kubectl -n data exec postgres-1 -- psql -U postgres -v ON_ERROR_STOP=1 <<SQL
+k3s kubectl -n data exec -i postgres-1 -- psql -U postgres -v ON_ERROR_STOP=1 <<SQL
 DO \$\$ BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='keycloak') THEN
     CREATE ROLE keycloak LOGIN PASSWORD '${DB_PASS}';
