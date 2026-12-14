@@ -19,3 +19,12 @@ Namespaces/PSS/quotas, default-deny network policies, squid egress proxy
 with domain allowlist, Helm v3.22.2, gVisor runsc release-20261207.3 +
 RuntimeClass. Verified live from a sandbox pod (direct egress blocked,
 proxy allowlist works, gVisor kernel). Commits fc75b51..9806355.
+
+## 2026-12-14 Decisions from Lu
+
+- Codex OAuth spike (#3) will use Lu's ChatGPT Plus account; Lu will
+  help with the interactive login when the spike runs. Details stay out
+  of the repository.
+- Off-VPS backups (#11 second half) postponed for now.
+- App stack confirmed: TypeScript, React + Vite, Fastify, PostgreSQL,
+  S3 (SeaweedFS), OIDC via Keycloak.
