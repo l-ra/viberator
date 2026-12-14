@@ -94,3 +94,26 @@ host with Lu's SSH public key and passwordless sudo
 (`/etc/sudoers.d/lu`). The same public key is uploaded to the Hetzner
 project as `lu` so fresh provisions inject it for root as well. Muse
 keeps its own separate key; identities are not shared.
+
+## 2026-12-14 Namespaces, network policies, egress proxy, gVisor (#6)
+
+- Helm v3.22.2 and gVisor runsc release-20261207.3 installed on the host
+  by `platform/bootstrap/05-tools-gvisor.sh` (checksums verified, runsc
+  registered with k3s containerd via config-v3.toml.d, k3s restarted).
+- Namespaces identity, forgejo, chat, gateway, data, egress,
+  observability, apps, preview, sandbox, agents, voice
+  (`platform/manifests/namespaces.yaml`): Pod Security Standards enforce
+  restricted for workload namespaces, baseline for components with
+  warn/audit restricted; ResourceQuota and LimitRange on apps, preview,
+  sandbox, agents.
+- Default-deny NetworkPolicy per namespace
+  (`platform/manifests/network-policies.yaml`) with explicit allows:
+  DNS, intra-namespace, Traefik ingress, data (5432/8333), identity,
+  gateway, forgejo and the egress proxy where each component needs them.
+- Egress proxy squid 7.2 (`platform/manifests/egress-proxy.yaml`) in
+  namespace egress with a domain allowlist (github, registries, npm,
+  pypi, LLM providers, letsencrypt); only it may reach the internet.
+- RuntimeClass `gvisor` (handler runsc).
+- Verified from a sandbox pod: gVisor kernel 4.19.0-gvisor, direct
+  https://github.com blocked by policy (after policy sync), via proxy
+  github.com 200, example.com denied by the allowlist.

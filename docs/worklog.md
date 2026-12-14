@@ -12,3 +12,10 @@ an entry: what was done, commits, verification, open questions.
 - Conventions: commit after each verified step, push immediately, update
   docs/install-log.md and this worklog in the same commit, update the
   relevant GitHub issue.
+
+## 2026-12-14 #6 isolation foundation
+
+Namespaces/PSS/quotas, default-deny network policies, squid egress proxy
+with domain allowlist, Helm v3.22.2, gVisor runsc release-20261207.3 +
+RuntimeClass. Verified live from a sandbox pod (direct egress blocked,
+proxy allowlist works, gVisor kernel). Commits fc75b51..9806355.
