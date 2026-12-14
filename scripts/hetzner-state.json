@@ -1,0 +1,11 @@
+{
+ "ssh_key_id": 133862994,
+ "firewall_id": 12348711,
+ "primary_ipv4_id": 169557767,
+ "ipv4": "2.29.173.224",
+ "server_id": 180477187,
+ "type": "ccx33",
+ "location": "hel1",
+ "state": "running",
+ "snapshot_id": null
+}

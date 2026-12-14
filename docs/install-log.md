@@ -75,3 +75,14 @@ Traefik, installed by `platform/bootstrap/03-rancher-ingress.sh` with
 Verified: certificate Ready, `https://rancher.vib.xmob.cz/ping` returns
 pong, UI returns 200, imported cluster `viberator-pilot` active,
 rancher-webhook running, namespace creation works.
+
+## 2026-12-14 Manual pause/resume runbook
+
+`scripts/hetzner_pilot.py` in this repository is standalone (Python 3
+standard library only) so the pilot can be paused and resumed without
+Muse: set `HETZNER_API_TOKEN` to a Read & Write token of the pilot
+project, then `status`, `pause` (shutdown, snapshot, delete server; IP
+and firewall kept) or `resume` (recreate from the snapshot with the same
+IP). Ids are cached in `scripts/hetzner-state.json` and rediscovered
+from the API by name/labels when missing. While paused, only the
+snapshot and the primary IP are billed.
