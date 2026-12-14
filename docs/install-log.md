@@ -117,3 +117,21 @@ keeps its own separate key; identities are not shared.
 - Verified from a sandbox pod: gVisor kernel 4.19.0-gvisor, direct
   https://github.com blocked by policy (after policy sync), via proxy
   github.com 200, example.com denied by the allowlist.
+
+## 2026-12-14 Data foundation (#11 first half)
+
+Installed by `platform/bootstrap/07-data.sh` into namespace data:
+CloudNativePG operator chart 0.30.0 (operator 1.31.0) with PostgreSQL
+18.7 cluster `postgres` (1 instance, 30Gi local-path, service
+postgres-rw.data:5432); SeaweedFS chart 4.57.0 (master/volume 50Gi/
+filer/S3 on seaweedfs-s3.data:8333, auth secret seaweedfs-s3-secret);
+OpenBao chart 0.30.8 (v2.7.3, raft storage 5Gi, initialized and
+unsealed, keys/root token only in /root/openbao-init.json 0600, kv-v2
+at kv/, kubernetes auth role eso); External Secrets chart 2.15.0 with
+ClusterSecretStore `openbao` (Ready/Valid). Network policies needed an
+explicit kube-API egress allow including the DNATed host endpoint
+2.29.173.224:6443, and a system:auth-delegator binding for the ESO
+service account as OpenBao token reviewer.
+Verified: PostgreSQL 18.7 answers psql, all SeaweedFS pods Running,
+OpenBao Sealed=false, manual kubernetes-auth login as external-secrets
+succeeds, ClusterSecretStore Valid. Off-VPS backups deferred by Lu.

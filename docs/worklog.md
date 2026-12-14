@@ -28,3 +28,10 @@ proxy allowlist works, gVisor kernel). Commits fc75b51..9806355.
 - Off-VPS backups (#11 second half) postponed for now.
 - App stack confirmed: TypeScript, React + Vite, Fastify, PostgreSQL,
   S3 (SeaweedFS), OIDC via Keycloak.
+
+## 2026-12-14 #11 data foundation
+
+CNPG/PostgreSQL 18.7, SeaweedFS S3, OpenBao (raft, unsealed, kv-v2,
+k8s auth), External Secrets + ClusterSecretStore Valid. Lu decisions
+noted: spike uses his ChatGPT Plus with his help at login, backups
+deferred, app stack confirmed TS/React+Vite/Fastify/PostgreSQL/S3/OIDC.
