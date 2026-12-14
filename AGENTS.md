@@ -1,0 +1,37 @@
+# AGENTS.md
+
+Operating manual for agents (and humans) working in this repository.
+The platform is developed here and runs self-hosted; roadmap is epic #1.
+
+## Documentation conventions
+
+Documentation is continuous, not an afterthought. Every change that
+installs, configures or removes something on the platform is documented
+in the same commit or pull request that makes the change.
+
+- Every installation is repeatable from scratch: pinned versions (never
+  `latest`), an idempotent script or manifest in this repository, and an
+  entry in `docs/install-log.md` recording date, component, version,
+  configuration, verification and known gaps.
+- Scripts live in `platform/bootstrap/` numbered in execution order and
+  are safe to re-run. Manifests live in `platform/manifests/`.
+- Architecture decisions go to `docs/adr/` as short numbered records:
+  context, decision, consequences.
+- No secrets in git, in docs, in issue comments or in commit messages.
+  Record where a secret lives (host path, vault), never its value.
+- When a manual step was unavoidable, write it down in the install log
+  with the exact commands, so the next run can script it.
+- Update the relevant GitHub issue with what was done and what remains.
+- Documentation language is English; issue discussion may be Czech.
+
+## Working conventions
+
+- Changes through pull requests once the platform is past bootstrap;
+  direct commits to `main` only during initial bootstrap.
+- Verify before claiming done: run the component, check its health
+  endpoint or status, and record the verification in the install log.
+- Generated application code is untrusted: least-privilege service
+  accounts, per-app database role and bucket, publishing only through an
+  approved pull request.
+- LLM provider credentials exist only in the gateway layer. Nothing else
+  may hold or receive them.

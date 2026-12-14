@@ -7,8 +7,8 @@ named viberator-pilot. The bootstrap password stays in
 """
 import json, ssl, subprocess, sys, time, urllib.request
 
-BASE = "https://127.0.0.1:8443"
-PUBLIC_IP = sys.argv[1] if len(sys.argv) > 1 else "2.29.173.224"
+BASE = "https://2.29.173.224:8443"
+SERVER_URL = sys.argv[1] if len(sys.argv) > 1 else "https://rancher.vib.xmob.cz"
 CTX = ssl._create_unverified_context()
 
 def req(method, path, body=None, token=None):
@@ -26,7 +26,10 @@ login = req("POST", "/v3-public/localProviders/local?action=login",
 token = login["token"]
 
 # Server URL must be reachable from the downstream agent (same host here).
-req("PUT", "/v3/settings/server-url", {"value": f"https://{PUBLIC_IP}:8443"}, token)
+req("PUT", "/v3/settings/server-url", {"value": SERVER_URL}, token)
+# Agents verify the public Let's Encrypt cert via the system CA store,
+# not the Rancher CA checksum (TLS terminates at Traefik).
+req("PUT", "/v3/settings/agent-tls-mode", {"value": "system-store"}, token)
 
 clusters = req("GET", "/v3/clusters?name=viberator-pilot", token=token)["data"]
 if clusters:
@@ -43,6 +46,11 @@ if tokens:
 else:
     reg = req("POST", "/v3/clusterregistrationtokens",
               {"clusterId": cluster["id"]}, token)
+for _ in range(30):
+    if reg.get("manifestUrl"):
+        break
+    time.sleep(2)
+    reg = req("GET", f"/v3/clusterregistrationtokens/{reg['id']}", token=token)
 manifest_url = reg["manifestUrl"]
 print("applying registration manifest")
 # Rancher serves a self-signed cert until a real domain exists; fetch with

@@ -40,3 +40,38 @@ Cluster import by `platform/bootstrap/02-import-cluster.py <public-ip>`:
 Known gaps: no domain or real TLS yet (Rancher on IP:8443 self-signed),
 Fleet GitRepo test waits for Forgejo (issue #8), backups off-VPS not set up
 (issue #11).
+
+## 2026-12-14 Domain and Rancher ingress (issue #5, #6)
+
+DNS: `*.vib.xmob.cz` is a wildcard CNAME to `viberator-pilot.xmob.cz`,
+which resolves to the pilot host 2.29.173.224. Platform services get
+subdomains under `vib.xmob.cz`; applications will use the same wildcard.
+
+Rancher is exposed at https://rancher.vib.xmob.cz through the cluster
+Traefik, installed by `platform/bootstrap/03-rancher-ingress.sh` with
+`platform/manifests/rancher-ingress.yaml`:
+
+- cert-manager v1.21.3 (pinned release manifest). It must be installed
+  before importing the cluster into Rancher: the rancher-webhook chart in
+  the downstream cluster needs cert-manager to issue its serving
+  certificate; without it namespace creation breaks cluster-wide.
+  Bootstrap order is therefore 01-host, 03 (cert-manager + ingress),
+  02-import-cluster.
+- ClusterIssuer `letsencrypt-prod` (HTTP-01 via Traefik ingress class),
+  Certificate for rancher.vib.xmob.cz in namespace `platform`.
+- Traefik IngressRoute (websecure) to a Service/EndpointSlice pointing at
+  the host IP port 8443 where Docker publishes Rancher HTTPS;
+  ServersTransport `insecureSkipVerify` covers that host-local hop only.
+  An Ingress with serverstransport annotation did not apply the transport,
+  hence the IngressRoute CRD.
+- Rancher settings: `server-url=https://rancher.vib.xmob.cz` and
+  `agent-tls-mode=system-store` so the downstream agent verifies the
+  public Let's Encrypt certificate. Changing these on an already imported
+  cluster does not migrate the agent; the cluster was deleted in Rancher
+  and re-imported. Set both before the first import (02 does).
+- Hetzner firewall no longer opens 8443; only 22, 80, 443 and icmp.
+  Rancher HTTPS is reachable only through Traefik or from the host.
+
+Verified: certificate Ready, `https://rancher.vib.xmob.cz/ping` returns
+pong, UI returns 200, imported cluster `viberator-pilot` active,
+rancher-webhook running, namespace creation works.

@@ -44,11 +44,17 @@ services:
     container_name: rancher
     restart: unless-stopped
     privileged: true
+    # TLS terminates at the cluster Traefik (03-rancher-ingress.sh) with a
+    # Let's Encrypt cert; Traefik talks to Rancher HTTPS with verification
+    # skipped on the host-local hop. Agents use the system CA store
+    # (agent-tls-mode, set in 02-import-cluster.py).
     cpus: 2.0
     mem_limit: 6g
     ports:
-      - "8080:80"
-      - "${RANCHER_HTTPS_PORT}:443"
+      # HTTPS for Traefik via the host IP; not opened in the Hetzner
+      # firewall. HTTP stays on loopback.
+      - "127.0.0.1:8080:80"
+      - "${PUBLIC_IP}:${RANCHER_HTTPS_PORT}:443"
     environment:
       CATTLE_BOOTSTRAP_PASSWORD: "$(cat /root/.rancher-bootstrap-password)"
     volumes:
@@ -59,9 +65,9 @@ EOF
 chmod 600 /opt/rancher/compose.yaml
 docker compose -f /opt/rancher/compose.yaml up -d
 for i in $(seq 1 60); do
-  curl -sk "https://127.0.0.1:${RANCHER_HTTPS_PORT}/ping" | grep -q pong && break
+  curl -sk "https://${PUBLIC_IP}:${RANCHER_HTTPS_PORT}/ping" | grep -q pong && break
   sleep 5
 done
-curl -sk "https://127.0.0.1:${RANCHER_HTTPS_PORT}/ping"; echo
+curl -sk "https://${PUBLIC_IP}:${RANCHER_HTTPS_PORT}/ping"; echo
 docker ps --filter name=rancher --format '{{.Names}} {{.Image}} {{.Status}}'
 echo "bootstrap password: /root/.rancher-bootstrap-password (root only)"

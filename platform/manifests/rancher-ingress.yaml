@@ -1,0 +1,93 @@
+# Rancher (Docker container on the host) exposed through the cluster Traefik.
+# TLS terminates at Traefik with a Let's Encrypt certificate from cert-manager;
+# Traefik talks to Rancher HTTPS on the host IP with verification skipped
+# on that host-local hop (ServersTransport below).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: platform
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-prod
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-prod-account-key
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: traefik
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: rancher-vib-xmob-cz-tls
+  namespace: platform
+spec:
+  secretName: rancher-vib-xmob-cz-tls
+  dnsNames:
+    - rancher.vib.xmob.cz
+  issuerRef:
+    name: letsencrypt-prod
+    kind: ClusterIssuer
+---
+# The Rancher container is outside the cluster; reach it via the host IP.
+# 2.29.173.224 is the pilot host public IPv4, port 8443 is Rancher HTTPS
+# published by Docker on the host IP only (see 01-host.sh); the Hetzner
+# firewall does not open 8443 to the internet.
+apiVersion: v1
+kind: Service
+metadata:
+  name: rancher-external
+  namespace: platform
+spec:
+  ports:
+    - name: https
+      port: 443
+      targetPort: 8443
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: rancher-external-1
+  namespace: platform
+  labels:
+    kubernetes.io/service-name: rancher-external
+addressType: IPv4
+ports:
+  - name: https
+    port: 8443
+    protocol: TCP
+endpoints:
+  - addresses:
+      - 2.29.173.224
+---
+apiVersion: traefik.io/v1alpha1
+kind: ServersTransport
+metadata:
+  name: rancher-insecure
+  namespace: platform
+spec:
+  insecureSkipVerify: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: rancher
+  namespace: platform
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - match: Host(`rancher.vib.xmob.cz`)
+      kind: Rule
+      services:
+        - name: rancher-external
+          port: 443
+          scheme: https
+          serversTransport: rancher-insecure
+  tls:
+    secretName: rancher-vib-xmob-cz-tls
