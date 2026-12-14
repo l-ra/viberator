@@ -46,7 +46,7 @@ if { bao status 2>&1 || true; } | grep -q 'Sealed.*true'; then
   bao operator unseal "$(python3 -c 'import json;print(json.load(open("/root/openbao-init.json"))["unseal_keys_b64"][0])')" >/dev/null
 fi
 ROOT_TOKEN="$(python3 -c 'import json;print(json.load(open("/root/openbao-init.json"))["root_token"])')"
-baor() { k3s kubectl -n data exec openbao-0 -- env BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN="${ROOT_TOKEN}" bao "$@"; }
+baor() { k3s kubectl -n data exec -i openbao-0 -- env BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN="${ROOT_TOKEN}" bao "$@"; }
 baor secrets list -format=json | grep -q '"kv/"' || baor secrets enable -path=kv kv-v2
 baor auth list -format=json | grep -q '"kubernetes/"' || baor auth enable kubernetes
 baor write auth/kubernetes/config \
