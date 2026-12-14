@@ -98,7 +98,7 @@ spec:
     - to: [{ipBlock: {cidr: 2.29.173.224/32}}]
       ports: [{protocol: TCP, port: 443}]
     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
-      ports: [{protocol: TCP, port: 443}, {protocol: TCP, port: 80}]
+      ports: [{protocol: TCP, port: 443}, {protocol: TCP, port: 80}, {protocol: TCP, port: 8443}, {protocol: TCP, port: 8000}]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -110,7 +110,7 @@ spec:
     - to: [{ipBlock: {cidr: 2.29.173.224/32}}]
       ports: [{protocol: TCP, port: 443}]
     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
-      ports: [{protocol: TCP, port: 443}, {protocol: TCP, port: 80}]
+      ports: [{protocol: TCP, port: 443}, {protocol: TCP, port: 80}, {protocol: TCP, port: 8443}, {protocol: TCP, port: 8000}]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -122,7 +122,7 @@ spec:
     - to: [{ipBlock: {cidr: 2.29.173.224/32}}]
       ports: [{protocol: TCP, port: 443}]
     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
-      ports: [{protocol: TCP, port: 443}, {protocol: TCP, port: 80}]
+      ports: [{protocol: TCP, port: 443}, {protocol: TCP, port: 80}, {protocol: TCP, port: 8443}, {protocol: TCP, port: 8000}]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -134,4 +134,4 @@ spec:
     - to: [{ipBlock: {cidr: 2.29.173.224/32}}]
       ports: [{protocol: TCP, port: 443}]
     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
-      ports: [{protocol: TCP, port: 443}, {protocol: TCP, port: 80}]
+      ports: [{protocol: TCP, port: 443}, {protocol: TCP, port: 80}, {protocol: TCP, port: 8443}, {protocol: TCP, port: 8000}]
