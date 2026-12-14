@@ -59,3 +59,9 @@ Lu: approve Codex device-login code with his ChatGPT Plus account.
 
 Open WebUI live at chat.vib.xmob.cz (OIDC only). Models appear after
 spike login. Next: #12 app template + provisioning.
+
+## 2026-12-14 First app live
+
+access-approval deployed via Fleet, health ok, test request pending.
+Pilot success criterion (platform runs + first app created) met except
+LLM path pending spike login. Next: #13 builder agent, #15 tests.

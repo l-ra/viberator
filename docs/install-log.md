@@ -192,3 +192,19 @@ open-webui with groups mapper, group+role management from groups claim
 connections disabled, sole LLM endpoint agentgateway with chat virtual
 key. Embedding model downloads via egress proxy (.huggingface.co added
 to allowlist). Verified https 200 /health, cert Ready.
+
+## 2026-12-14 App template, provisioning, first app (#12, #14)
+
+Template in templates/app (TS/React+Vite/Fastify/PG/S3/OIDC, Helm chart,
+Forgejo CI with template-rule checks). 14-provision-app.sh creates DB
+role/db, S3 bucket, Keycloak client + app-<name>-user/admin groups,
+Forgejo repo, OpenBao kv/apps/<name> + ExternalSecret. Known pilot
+shortcut: S3 creds are SeaweedFS admin (per-app identity TODO), image
+pull secret uses Forgejo admin (read-only token TODO), image built on
+host docker (runner has no docker backend yet), cosign-signed, deployed
+by Fleet GitRepo from chart/ with digest in values.
+First app access-approval live at https://access-approval.vib.xmob.cz:
+POST /api/requests creates pending request (verified id=1), admin list/
+decide require app-access-approval-admin group. Provisioning actions on
+approve (Keycloak user, gateway key, Forgejo membership) not yet wired:
+needs service accounts.
