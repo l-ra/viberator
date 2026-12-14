@@ -1,0 +1,62 @@
+# Alert rules (phase 6 step 7, issue #17). Alertmanager has no
+# external notification channel in the pilot (decision for Lu: e-mail,
+# webhook, chat); firing alerts are visible in Prometheus/Alertmanager
+# and on the Grafana dashboard until a channel is chosen.
+groups:
+  - name: viberator-pilot
+    rules:
+      - alert: ComponentDown
+        expr: probe_success == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Component {{ $labels.instance }} is down ({{ $labels.job }})"
+          description: "Blackbox probe for {{ $labels.instance }} has been failing for more than 5 minutes."
+
+      - alert: ScrapeTargetDown
+        expr: up{job=~"prometheus|alertmanager|grafana|loki|alloy|kube-state-metrics|node-exporter|blackbox-exporter|agentgateway|kubernetes-cadvisor"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Scrape target {{ $labels.job }} {{ $labels.instance }} is down"
+          description: "Prometheus cannot scrape {{ $labels.job }} at {{ $labels.instance }} for more than 5 minutes."
+
+      - alert: NodeDiskAlmostFull
+        expr: |
+          100 * (1 - node_filesystem_avail_bytes{mountpoint="/", fstype!~"tmpfs|overlay"}
+                 / node_filesystem_size_bytes{mountpoint="/", fstype!~"tmpfs|overlay"}) > 85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Node root filesystem is over 85% full"
+          description: "Root filesystem usage is {{ $value | printf \"%.1f\" }}% on {{ $labels.instance }}."
+
+      - alert: NodeMemoryPressure
+        expr: 100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 90
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Node memory usage is over 90%"
+          description: "Memory usage is {{ $value | printf \"%.1f\" }}% on {{ $labels.instance }}."
+
+      - alert: PodCrashLooping
+        expr: increase(kube_pod_container_status_restarts_total[15m]) > 3
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} is restarting repeatedly"
+          description: "Container {{ $labels.container }} restarted more than 3 times in 15 minutes."
+
+      - alert: DeploymentReplicasUnavailable
+        expr: kube_deployment_spec_replicas > kube_deployment_status_replicas_available
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }} has unavailable replicas"
+          description: "Desired replicas exceed available replicas for more than 10 minutes."

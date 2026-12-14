@@ -1,0 +1,36 @@
+# Blackbox exporter modules (phase 6 step 7, issue #17).
+modules:
+  http_public:
+    prober: http
+    timeout: 10s
+    http:
+      method: GET
+      follow_redirects: false
+      valid_status_codes: [200, 302]
+      preferred_ip_protocol: ip4
+      tls_config:
+        insecure_skip_verify: false
+  http_internal:
+    prober: http
+    timeout: 10s
+    http:
+      method: GET
+      follow_redirects: false
+      # OpenBao /v1/sys/health: 200 active, 429 standby; 503 sealed
+      # deliberately counts as down.
+      valid_status_codes: [200, 429]
+      preferred_ip_protocol: ip4
+  http_unauthorized:
+    prober: http
+    timeout: 10s
+    http:
+      method: GET
+      follow_redirects: false
+      # agentgateway without a virtual key must answer 401.
+      valid_status_codes: [401]
+      preferred_ip_protocol: ip4
+  tcp_connect:
+    prober: tcp
+    timeout: 10s
+    tcp:
+      preferred_ip_protocol: ip4

@@ -50,3 +50,102 @@ spec:
         - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: apps}}}
         - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: chat}}}
       ports: [{protocol: TCP, port: 3000}]
+---
+# Observability scrape/probe ingress (phase 6 step 7, #17): Prometheus
+# and blackbox in namespace observability may reach component health
+# and metrics ports, Grafana may reach Keycloak (OIDC token/userinfo)
+# and PostgreSQL (gateway usage view). cert-manager, kyverno and
+# kube-system have no ingress NetworkPolicy, so they need no entry.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: identity-observability-ingress, namespace: identity}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}}]
+      ports: [{protocol: TCP, port: 8080}, {protocol: TCP, port: 9000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: forgejo-observability-ingress, namespace: forgejo}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}}]
+      ports: [{protocol: TCP, port: 3000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: chat-observability-ingress, namespace: chat}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}}]
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: apps-observability-ingress, namespace: apps}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}}]
+      ports: [{protocol: TCP, port: 3000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: agents-observability-ingress, namespace: agents}
+spec:
+  podSelector: {matchLabels: {app: builder-auth-proxy}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}}]
+      ports: [{protocol: TCP, port: 4180}]
+---
+# agentgateway stats :15020 (Prometheus scrape) and LLM :4000
+# (blackbox expects 401 without a key); cliproxy :8317 TCP probe.
+# The key-admin sidecar :15001 stays reachable only from access-approval.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: gateway-observability-ingress, namespace: gateway}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [agentgateway, cliproxy]}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}}]
+      ports:
+        - {protocol: TCP, port: 4000}
+        - {protocol: TCP, port: 8317}
+        - {protocol: TCP, port: 15020}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: data-observability-ingress, namespace: data}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}}]
+      ports:
+        - {protocol: TCP, port: 5432}
+        - {protocol: TCP, port: 8080}
+        - {protocol: TCP, port: 8200}
+        - {protocol: TCP, port: 8333}
+        - {protocol: TCP, port: 9187}
+        - {protocol: TCP, port: 9327}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: egress-observability-ingress, namespace: egress}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}}]
+      ports: [{protocol: TCP, port: 3128}]

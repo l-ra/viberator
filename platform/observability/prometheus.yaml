@@ -1,0 +1,207 @@
+# Prometheus scrape config (phase 6 step 7, issue #17).
+# Light pilot setup, no Prometheus Operator: static targets for the
+# observability stack itself and agentgateway, Kubernetes pod discovery
+# for platform components that already expose a metrics port, kubelet
+# cAdvisor (via the API server proxy) for per-pod CPU/RAM, and blackbox
+# probes for component health. Retention is set on the command line in
+# platform/manifests/observability.yaml (7 days / 8 GB).
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+  external_labels:
+    cluster: viberator-pilot
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager.observability.svc.cluster.local:9093"]
+
+rule_files:
+  - /etc/prometheus/rules/*.yaml
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: alertmanager
+    static_configs:
+      - targets: ["alertmanager.observability.svc.cluster.local:9093"]
+
+  - job_name: grafana
+    static_configs:
+      - targets: ["grafana.observability.svc.cluster.local:3000"]
+
+  - job_name: loki
+    static_configs:
+      - targets: ["loki.observability.svc.cluster.local:3100"]
+
+  - job_name: alloy
+    static_configs:
+      - targets: ["alloy.observability.svc.cluster.local:12345"]
+
+  - job_name: kube-state-metrics
+    static_configs:
+      - targets: ["kube-state-metrics.observability.svc.cluster.local:8080"]
+
+  - job_name: node-exporter
+    static_configs:
+      - targets: ["node-exporter.observability-system.svc.cluster.local:9100"]
+
+  - job_name: blackbox-exporter
+    static_configs:
+      - targets: ["blackbox-exporter.observability.svc.cluster.local:9115"]
+
+  # agentgateway stats listener (:15020/metrics): request totals by
+  # status/protocol, duration histogram, config sync. No per-key labels
+  # exist here; per-key tokens come from PostgreSQL via Grafana.
+  - job_name: agentgateway
+    static_configs:
+      - targets: ["agentgateway.gateway.svc.cluster.local:15020"]
+
+  # Platform pods that already expose a metrics port (cert-manager,
+  # CoreDNS, Traefik, Kyverno, CNPG, External Secrets, SeaweedFS,
+  # PostgreSQL exporter sidecar). Workload namespaces are excluded on
+  # purpose: apps are observed through kube-state-metrics, cAdvisor and
+  # the blackbox probes, not by scraping untrusted code.
+  - job_name: kubernetes-pods
+    kubernetes_sd_configs:
+      - role: pod
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_namespace]
+        regex: "identity|forgejo|chat|gateway|data|egress|observability|cert-manager|kyverno|kube-system"
+        action: keep
+      - source_labels: [__meta_kubernetes_pod_container_port_name]
+        regex: "metrics|http-metrics|metrics-port"
+        action: keep
+      - source_labels: [__meta_kubernetes_pod_phase]
+        regex: "Succeeded|Failed"
+        action: drop
+      # The observability stack itself is scraped by the static jobs
+      # above; do not scrape it twice under this job.
+      - source_labels: [__meta_kubernetes_namespace]
+        regex: "observability"
+        action: drop
+      - source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+      - source_labels: [__meta_kubernetes_pod_container_name]
+        target_label: container
+
+  # Per-pod CPU/RAM from kubelet cAdvisor, reached through the API
+  # server proxy with the Prometheus service-account token. Only the
+  # two series the dashboard and alerts need are kept, to bound
+  # cardinality on the single pilot node.
+  - job_name: kubernetes-cadvisor
+    scheme: https
+    tls_config:
+      ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+    bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+    kubernetes_sd_configs:
+      - role: node
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_node_name]
+        regex: "(.+)"
+        target_label: __metrics_path__
+        replacement: /api/v1/nodes/$1/proxy/metrics/cadvisor
+      - target_label: __address__
+        replacement: kubernetes.default.svc.cluster.local:443
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: "container_cpu_usage_seconds_total|container_memory_working_set_bytes|container_memory_usage_bytes|machine_cpu_cores|machine_memory_bytes"
+        action: keep
+      - source_labels: [container]
+        regex: ".+"
+        action: keep
+
+  # Public component health through Traefik + TLS, as a user sees it.
+  # 302 counts as up (Keycloak and the builder redirect to login).
+  - job_name: blackbox-public
+    metrics_path: /probe
+    params:
+      module: [http_public]
+    static_configs:
+      - targets:
+          - https://auth.vib.xmob.cz/
+          - https://git.vib.xmob.cz/
+          - https://chat.vib.xmob.cz/
+          - https://builder.vib.xmob.cz/
+          - https://access-approval.vib.xmob.cz/
+          - https://grafana.vib.xmob.cz/
+          - https://rancher.vib.xmob.cz/
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter.observability.svc.cluster.local:9115
+
+  # In-cluster component health. agentgateway answers 401 without a
+  # virtual key, which is exactly the healthy response here.
+  - job_name: blackbox-internal
+    metrics_path: /probe
+    params:
+      module: [http_internal]
+    static_configs:
+      - targets: ["http://keycloak.identity.svc.cluster.local:9000/health/ready"]
+        labels: {component: keycloak}
+      - targets: ["http://forgejo.forgejo.svc.cluster.local:3000/api/healthz"]
+        labels: {component: forgejo}
+      - targets: ["http://open-webui.chat.svc.cluster.local:8080/health"]
+        labels: {component: open-webui}
+      - targets: ["http://access-approval.apps.svc.cluster.local:3000/health"]
+        labels: {component: access-approval}
+      - targets: ["http://builder-auth-proxy.agents.svc.cluster.local:4180/ping"]
+        labels: {component: builder-auth-proxy}
+      - targets: ["http://openbao.data.svc.cluster.local:8200/v1/sys/health"]
+        labels: {component: openbao}
+      - targets: ["http://grafana.observability.svc.cluster.local:3000/api/health"]
+        labels: {component: grafana}
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [component]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter.observability.svc.cluster.local:9115
+
+  # Slower than the other probes: every probe is a 401 request in the
+  # gateway request log and Loki, 30s would drown real traffic.
+  - job_name: blackbox-gateway
+    scrape_interval: 2m
+    metrics_path: /probe
+    params:
+      module: [http_unauthorized]
+    static_configs:
+      - targets: ["http://agentgateway.gateway.svc.cluster.local:4000/v1/models"]
+        labels: {component: agentgateway}
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [component]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter.observability.svc.cluster.local:9115
+
+  - job_name: blackbox-tcp
+    metrics_path: /probe
+    params:
+      module: [tcp_connect]
+    static_configs:
+      - targets: ["cliproxy.gateway.svc.cluster.local:8317"]
+        labels: {component: cliproxy}
+      - targets: ["postgres-rw.data.svc.cluster.local:5432"]
+        labels: {component: postgresql}
+      - targets: ["seaweedfs-s3.data.svc.cluster.local:8333"]
+        labels: {component: seaweedfs-s3}
+      - targets: ["egress-proxy.egress.svc.cluster.local:3128"]
+        labels: {component: egress-proxy}
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [component]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter.observability.svc.cluster.local:9115

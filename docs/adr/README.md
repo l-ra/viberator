@@ -26,3 +26,5 @@ is revisited before scaling, not that it is permanent.
   SeaweedFS, OpenBao
 - [0011](0011-agent-runtime-layer-phasing.md) — Agent runtime layer
   and phasing
+- [0012](0012-observability.md) — Light observability base:
+  Prometheus, Grafana, Loki, alerts without a notification channel

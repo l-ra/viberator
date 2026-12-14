@@ -188,3 +188,38 @@ agent runtime layer phasing. No secrets or account details; the spike
 account is described only in general terms. Repo bootstrap was
 already complete, so #4 closed with this step. Remaining phase 6:
 observability, off-VPS backups (postponed).
+
+## 2026-12-14 Observability base (#17, phase 6 step 7)
+
+Light hand-rolled stack instead of kube-prometheus-stack
+(22-observability.sh, configs in platform/observability/, ADR 0012):
+Prometheus v3.13.7 LTS with 7-day/8 GB retention scraping itself,
+Alertmanager, kube-state-metrics, node-exporter, blackbox-exporter,
+Grafana, Loki, Alloy, agentgateway :15020 stats, platform pod metrics
+ports via Kubernetes discovery, and kubelet cAdvisor (CPU/RAM series
+only) through the API-server proxy; blackbox probes cover all public
+hostnames and in-cluster component health (agentgateway must answer
+401 without a key). Grafana 13.4.0 at https://grafana.vib.xmob.cz,
+Keycloak OIDC only, ai-platform-admin group enforced (strict role
+mapping + allowed groups, login form off, local admin break-glass);
+provisioned dashboard shows component up/down, node/pod CPU/RAM,
+restarts, gateway requests by status and tokens/requests per key
+from a read-only PostgreSQL view over request_logs (grafana_ro cannot
+read payloads or budget_usage). Loki 3.7.11 single-binary + Alloy
+v1.22.0 collect platform-namespace logs through the Kubernetes API
+(namespaced pods/log Roles, no hostPath), 7-day compactor retention;
+app/agent logs excluded pending data classification. Alert rules:
+component down > 5 min, scrape target down, node disk > 85 %, memory
+> 90 %, crash loops, unavailable replicas; Alertmanager receiver is
+explicitly null — no external notification channel in the pilot,
+decision for Lu. node-exporter sits alone in observability-system
+(PSS privileged) because baseline forbids its read-only hostPath;
+everything else restricted-clean in observability. Verified: 47/47
+scrape targets up, 19/19 probes green, Grafana OIDC E2E with
+throwaway ai-platform-admin (Admin role, dashboard/datasources query
+real data) and ai-user (denied), test users deleted from Keycloak and
+Grafana, Loki labels/logs queryable for 13 platform namespaces,
+alert rules evaluating (pending observed during Grafana rollout),
+internal observability services unreachable from sandbox, all 45 pods
+Running, all hostnames 200/302. Stack cost ~80m CPU / ~0.5 GiB RAM;
+node 15 % CPU / 44 % RAM. Details in docs/install-log.md.

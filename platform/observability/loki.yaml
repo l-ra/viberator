@@ -1,0 +1,77 @@
+# Loki single-binary (phase 6 step 7, issue #17): filesystem storage
+# on a local-path PVC, 7-day retention enforced by the compactor.
+# auth_enabled=false is safe only because the service is in-cluster
+# behind NetworkPolicies (observability namespace only); never expose
+# it through an ingress.
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  grpc_listen_port: 9096
+  log_level: warn
+
+common:
+  path_prefix: /loki
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+schema_config:
+  configs:
+    - from: 2025-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+storage_config:
+  tsdb_shipper:
+    active_index_directory: /loki/index
+    cache_location: /loki/index-cache
+    cache_ttl: 24h
+  filesystem:
+    directory: /loki/chunks
+
+limits_config:
+  retention_period: 168h
+  ingestion_rate_mb: 4
+  ingestion_burst_size_mb: 8
+  max_streams_per_user: 1000
+  max_line_size: 262144
+  reject_old_samples: true
+  reject_old_samples_max_age: 168h
+  volume_enabled: true
+  allow_structured_metadata: true
+  max_query_series: 500
+  max_query_parallelism: 2
+
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true
+  retention_delete_delay: 2h
+  retention_delete_worker_count: 1
+  delete_request_store: filesystem
+
+ingester:
+  chunk_idle_period: 5m
+  max_chunk_age: 1h
+  chunk_target_size: 1048576
+  wal:
+    enabled: true
+    dir: /loki/wal
+
+querier:
+  max_concurrent: 2
+
+query_range:
+  cache_results: false
+
+analytics:
+  reporting_enabled: false

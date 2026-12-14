@@ -90,13 +90,25 @@ updated in batches. Last updated 2026-12-14.
   with index README — identity, gateway, Codex OAuth, k3s/Rancher/
   Fleet, Forgejo, chat/builder, app stack, isolation, data/secrets,
   agent layer phasing. Repo bootstrap was already done; #4 closed.
+- #17 Observability base (phase 6 step 7, 2026-12-14): Prometheus
+  v3.13.7 LTS (7-day retention) + Alertmanager + kube-state-metrics +
+  node-exporter + blackbox probes (47/47 targets up, 19/19 component
+  probes green), Grafana 13.4.0 at https://grafana.vib.xmob.cz behind
+  Keycloak OIDC (ai-platform-admin only, verified with throwaway
+  users) with a provisioned platform-health dashboard (component
+  up/down, node/pod CPU/RAM, restarts, gateway requests and tokens
+  per key via a read-only PostgreSQL view), Loki 3.7.11 + Alloy
+  platform-namespace logs with 7-day retention, alert rules
+  (component down > 5 min, node disk > 85 %, memory, crash loops,
+  unavailable replicas) into Alertmanager with no external
+  notification channel yet (decision for Lu). ADR 0012. Observed
+  stack cost ~80m CPU / ~0.5 GiB RAM.
 
 ## Phase 6 — hardening and pilot gaps
 
 Remaining known gaps from the install log, roughly in dependency order:
 
-1. Observability: light Prometheus/Grafana, short-retention logs.
-2. #11 remainder: off-VPS backups and restore test. Postponed by Lu
+1. #11 remainder: off-VPS backups and restore test. Postponed by Lu
    2026-12-14; needed before real users. OpenBao unseal after restart
    is manual until then.
 

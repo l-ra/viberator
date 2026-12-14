@@ -1,0 +1,67 @@
+// Grafana Alloy log collection (phase 6 step 7, issue #17).
+// Promtail is end-of-life (2026-03-02); Alloy tails pod logs through
+// the Kubernetes API (loki.source.kubernetes), so no hostPath mounts
+// and no DaemonSet are needed on the single pilot node. Only platform
+// namespaces are collected; the Alloy service account additionally
+// holds pods/log read Roles in exactly these namespaces
+// (platform/manifests/observability.yaml). Workload namespaces
+// (apps/preview/sandbox/agents/voice) are deliberately excluded for
+// now: generated app and agent logs may contain user data, collecting
+// them is a data-classification decision for Lu.
+
+discovery.kubernetes "pods" {
+  role = "pod"
+
+  namespaces {
+    names = [
+      "identity",
+      "forgejo",
+      "chat",
+      "gateway",
+      "data",
+      "egress",
+      "observability",
+      "observability-system",
+      "cert-manager",
+      "kyverno",
+      "kube-system",
+      "cattle-system",
+      "cattle-fleet-system",
+    ]
+  }
+}
+
+discovery.relabel "platform_logs" {
+  targets = discovery.kubernetes.pods.targets
+
+  rule {
+    source_labels = ["__meta_kubernetes_namespace"]
+    target_label  = "namespace"
+  }
+
+  rule {
+    source_labels = ["__meta_kubernetes_pod_name"]
+    target_label  = "pod"
+  }
+
+  rule {
+    source_labels = ["__meta_kubernetes_pod_container_name"]
+    target_label  = "container"
+  }
+
+  rule {
+    source_labels = ["__meta_kubernetes_pod_label_app"]
+    target_label  = "app"
+  }
+}
+
+loki.source.kubernetes "platform" {
+  targets    = discovery.relabel.platform_logs.output
+  forward_to = [loki.write.default.receiver]
+}
+
+loki.write "default" {
+  endpoint {
+    url = "http://loki.observability.svc.cluster.local:3100/loki/api/v1/push"
+  }
+}

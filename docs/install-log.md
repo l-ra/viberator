@@ -642,3 +642,143 @@ still be denied (observed cache did not block the re-signed digest
 after a policy re-apply); Kyverno images are chart-pinned by tag,
 not digest; old ReplicaSet PolicyReport failures remain until those
 ReplicaSets are pruned.
+
+## 2026-12-14 Observability base (#17, phase 6 step 7)
+
+Decision record: docs/adr/0012-observability.md. Repeatable via
+platform/bootstrap/22-observability.sh (idempotent, rerun verified
+several times including a no-change rerun with no pod restarts;
+config changes roll only the affected deployment through an
+observability/config-hash pod-template annotation). Manifests in
+platform/manifests/observability.yaml, configs in
+platform/observability/ (Prometheus, alert rules, Alertmanager,
+blackbox, Loki, Alloy, Grafana datasources/dashboard provider/
+dashboard JSON) turned into ConfigMaps by the script. Pinned images:
+Prometheus v3.13.7 (LTS line), Alertmanager v0.35.1, Grafana 13.4.0,
+Loki 3.7.11, Alloy v1.22.0, kube-state-metrics v2.20.0,
+node-exporter v1.13.1, blackbox-exporter v0.29.1. No Prometheus
+Operator / kube-prometheus-stack: one replica each, requests/limits
+on everything (total requests ~1.1 CPU / ~2.2 GiB, observed usage
+~80m CPU / ~0.5 GiB RAM; node 15 % CPU / 44 % RAM afterwards, was
+11 % / 40 %).
+
+Metrics: Prometheus retention 7d and 8 GB on a 10 GiB local-path PVC,
+30 s scrape. Jobs: the stack itself, agentgateway stats listener
+agentgateway.gateway:15020 (new stats port on the Service; applying
+gateway.yaml rolled the agentgateway deployment once, counters reset,
+cliproxy untouched), Kubernetes pod discovery for platform pods with
+a metrics/http-metrics/metrics-port container port (cert-manager,
+CoreDNS, Traefik, Kyverno, CNPG, External Secrets, SeaweedFS,
+PostgreSQL exporter; 18 targets), kubelet cAdvisor via the
+API-server proxy with the Prometheus SA token (metric_relabel keeps
+only container CPU/RAM + machine series), kube-state-metrics
+(--resources=deployments,statefulsets,daemonsets,pods,nodes,
+namespaces; the v2.20 flag is --resources, not --collectors),
+node-exporter, and blackbox probes. Probes: public https for auth,
+git, chat, builder, access-approval, grafana, rancher (200/302 =
+up, TLS verified, no redirect following); in-cluster keycloak
+:9000/health/ready (new management port on the Service), forgejo
+/api/healthz, open-webui /health, access-approval /health,
+builder-auth-proxy /ping, openbao /v1/sys/health (200/429 up, 503
+sealed = down), grafana /api/health; agentgateway /v1/models must
+answer 401 (2 min interval so probe 401s do not drown the gateway
+request log); TCP cliproxy, PostgreSQL, SeaweedFS S3, egress proxy.
+Verified 47/47 active targets up and probe_success=1 for all 19
+probes; ~21k head series.
+
+Grafana: https://grafana.vib.xmob.cz (Ingress + Let's Encrypt,
+cert issued), SQLite on 2 GiB PVC, datasources/dashboards
+provisioned from git (Prometheus, Loki, PostgreSQL gateway usage).
+Keycloak confidential client grafana (groups protocol mapper, PKCE
+S256, redirect /login/generic_oauth; scopes openid email profile —
+a "groups" scope is rejected by Keycloak, the claim comes from the
+mapper). Generic OAuth: auth URL public, token/userinfo in-cluster
+(same split as the builder proxy), allowed_groups=ai-platform-admin,
+strict JMESPath role mapping to Admin, login form disabled, sign-up
+disabled; local admin password is break-glass API/basic-auth only.
+Secrets in /root/grafana-{admin-password,oidc-secret,db-password}
+(0600) -> OpenBao kv/platform/grafana -> ExternalSecret
+grafana-secrets. Plugin preinstall/admin disabled (no internet
+egress; the background installer otherwise tries grafana.com).
+Per-key usage: PostgreSQL role grafana_ro with SELECT only on view
+observability_gateway_usage over gateway.request_logs (started_at,
+key_name from api-key metadata, model, http_status, token counts);
+no access to request payloads, agw_config_resources or budget_usage
+(whose budget_id embeds key material — never display it). Dashboard
+"Viberator pilot — platform health" (uid viberator-pilot, 23 panels):
+public/internal component up-down, scrape targets by job,
+deployments available/desired, node CPU/RAM/disk, pod CPU/RAM top 15,
+restarts, agentgateway requests by status + config sync, tokens and
+requests per gateway key (PostgreSQL, "(no key)" probe rows
+filtered), Loki logs panel with namespace variable. Verified through
+the Grafana API: all three datasource health checks OK, ds/query
+returns probe_success sum 19, Loki frames, and per-key tokens
+(chat: 6 requests, 38 tokens at verification time).
+
+Logs: Loki 3.7.11 single-binary, filesystem storage on 10 GiB PVC,
+auth_enabled=false (in-cluster only), compactor retention 168h,
+ingestion limits 4/8 MB/s. Alloy v1.22.0 (Promtail is EOL) tails pod
+logs via loki.source.kubernetes for identity, forgejo, chat,
+gateway, data, egress, observability, observability-system,
+cert-manager, kyverno, kube-system, cattle-system,
+cattle-fleet-system; its SA holds namespaced pods + pods/log Roles in
+exactly those namespaces. Labels: namespace, pod, container, app.
+Verified label values for all 13 namespaces and queryable gateway
+logs. Apps/preview/sandbox/agents/voice logs are not collected
+(data-classification decision for Lu). One-off "failed to create
+fsnotify watcher" lines appeared in some streams at first Alloy
+start; no Alloy errors afterwards and logs flow continuously.
+
+Alerts: ComponentDown (probe_success=0, 5m), ScrapeTargetDown (5m),
+NodeDiskAlmostFull (root filesystem > 85 %, 5m; node-exporter reports
+mountpoint "/" from the /host rootfs mount, disk was ~23 % by
+avail/size), NodeMemoryPressure (> 90 %, 10m), PodCrashLooping
+(> 3 restarts/15m), DeploymentReplicasUnavailable (10m).
+Alertmanager v0.35.1, gossip disabled, 1 GiB PVC, route to an
+explicit null receiver: NO external notification channel in the
+pilot. Firing alerts are visible in Prometheus/Alertmanager
+(port-forward) and Grafana; choosing e-mail/webhook/chat is a
+decision for Lu. Rules verified evaluating (health ok; pending
+ComponentDown/DeploymentReplicasUnavailable observed while Grafana
+itself rolled, ScrapeTargetDown pending on the pre-move
+node-exporter series until it went stale).
+
+Network/PSS: namespace observability (baseline enforce, all pods
+restricted-clean: non-root, drop ALL, RuntimeDefault seccomp,
+read-only rootfs, SA tokens only for prometheus/kube-state-metrics/
+alloy) with default-deny + observability-egress (component
+scrape/probe ports, Keycloak, PostgreSQL, Traefik hairpin + host IP
+443 for public probes, Kubernetes API via kube-api-egress; no
+internet) and matching *-observability-ingress policies in identity,
+forgejo, chat, apps, agents (builder-auth-proxy pod only), gateway
+(agentgateway/cliproxy pods, 4000/8317/15020; key-admin 15001 stays
+access-approval-only), data, egress. node-exporter alone is in the
+new namespace observability-system (PSS privileged) because baseline
+forbids hostPath volumes; it mounts host / read-only at /host
+without hostNetwork/hostPID, network collectors disabled, and its
+NetworkPolicy allows ingress only from observability:9100. Only
+Grafana has an ingress; verified prometheus/loki/alertmanager/
+grafana service IPs are unreachable from the sandbox namespace.
+
+Verified end to end 2026-12-14: Grafana OIDC with throwaway
+Keycloak users — ai-platform-admin user logged in through the full
+auth-code flow and got Grafana org role Admin (/api/user 200),
+ai-user-only user was denied (back to /login, /api/user 401); both
+test users deleted from Keycloak (verified empty search) and the
+Grafana user deleted (only local admin remains). All 45 pods Running
++ 3 Completed cluster-wide, hostnames auth 302 / git 200 / chat 200 /
+builder 302 / access-approval 200 / rancher 200 / grafana 302,
+ExternalSecret SecretSynced, certificate Ready. Backups before the
+change: /root/backups/{netpol,gateway-svc,keycloak-svc}-
+pre-observability-20261214-130442.yaml and
+node-exporter-observability-pre-move.yaml (0600).
+
+Known gaps: no alert notification channel (decision for Lu);
+7-day metrics/log retention is not an audit trail and observability
+data is not backed up (backups postponed, #11); single replicas;
+app/agent logs not collected; gateway request_logs in PostgreSQL
+grow unbounded (retention undecided, blackbox probes add a 401 row
+every 2 min); no tracing; Keycloak/Forgejo/Open WebUI native metrics
+not enabled (health probes + pod metrics only); Grafana break-glass
+admin basic auth works over https if the password leaks — it lives
+only in /root and OpenBao.

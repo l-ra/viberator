@@ -1,0 +1,914 @@
+# Observability base (phase 6 step 7, issue #17): Prometheus +
+# Alertmanager + kube-state-metrics + node-exporter + blackbox-exporter,
+# Grafana (Keycloak OIDC, ai-platform-admin only) and Loki + Alloy for
+# short-retention platform logs. Light hand-rolled manifests instead of
+# kube-prometheus-stack: one replica of everything, pinned images,
+# small requests/limits, 7-day retention. Configs live in
+# platform/observability/ and are turned into ConfigMaps by
+# platform/bootstrap/22-observability.sh.
+#
+# Only Grafana is exposed (Ingress + Let's Encrypt). Prometheus,
+# Alertmanager, Loki and the exporters are in-cluster only behind the
+# observability default-deny NetworkPolicy; use kubectl port-forward
+# for their UIs. Namespace observability enforces PSS baseline and
+# everything in it is restricted-clean; node-exporter alone sits in
+# observability-system (see below).
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: prometheus, namespace: observability}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: viberator-prometheus}
+rules:
+  - apiGroups: [""]
+    resources: [nodes, pods]
+    verbs: [get, list, watch]
+  # kubelet cAdvisor through the API server proxy.
+  - apiGroups: [""]
+    resources: [nodes/proxy]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: viberator-prometheus}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: viberator-prometheus}
+subjects:
+  - {kind: ServiceAccount, name: prometheus, namespace: observability}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: kube-state-metrics, namespace: observability}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: viberator-kube-state-metrics}
+rules:
+  - apiGroups: [""]
+    resources: [pods, nodes, namespaces]
+    verbs: [list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets]
+    verbs: [list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: viberator-kube-state-metrics}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: viberator-kube-state-metrics}
+subjects:
+  - {kind: ServiceAccount, name: kube-state-metrics, namespace: observability}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: alloy, namespace: observability}
+---
+# Egress for the whole namespace on top of default-deny (DNS +
+# intra-namespace) and kube-api-egress.yaml: scrape/probe targets in
+# the platform namespaces, Grafana to Keycloak/PostgreSQL, blackbox to
+# the public hostnames through Traefik (host IP :443, DNATed to the
+# Traefik pod :8443 in kube-system). No internet egress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: observability-egress, namespace: observability}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: identity}}}]
+      ports: [{protocol: TCP, port: 8080}, {protocol: TCP, port: 9000}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: forgejo}}}]
+      ports: [{protocol: TCP, port: 3000}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: chat}}}]
+      ports: [{protocol: TCP, port: 8080}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: apps}}}]
+      ports: [{protocol: TCP, port: 3000}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: agents}}}]
+      ports: [{protocol: TCP, port: 4180}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gateway}}}]
+      ports: [{protocol: TCP, port: 4000}, {protocol: TCP, port: 8317}, {protocol: TCP, port: 15020}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: data}}}]
+      ports:
+        - {protocol: TCP, port: 5432}
+        - {protocol: TCP, port: 8080}
+        - {protocol: TCP, port: 8200}
+        - {protocol: TCP, port: 8333}
+        - {protocol: TCP, port: 9187}
+        - {protocol: TCP, port: 9327}
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: egress}}}]
+      ports: [{protocol: TCP, port: 3128}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: cert-manager}}}]
+      ports: [{protocol: TCP, port: 9402}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kyverno}}}]
+      ports: [{protocol: TCP, port: 8000}]
+    # CoreDNS/Traefik metrics and the Traefik hairpin for public probes.
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
+      ports:
+        - {protocol: TCP, port: 8000}
+        - {protocol: TCP, port: 8443}
+        - {protocol: TCP, port: 9100}
+        - {protocol: TCP, port: 9153}
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability-system}}}]
+      ports: [{protocol: TCP, port: 9100}]
+    - to: [{ipBlock: {cidr: 2.29.173.224/32}}]
+      ports: [{protocol: TCP, port: 443}]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: prometheus-data, namespace: observability}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources: {requests: {storage: 10Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: prometheus, namespace: observability}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: prometheus}}
+  template:
+    metadata: {labels: {app: prometheus}}
+    spec:
+      serviceAccountName: prometheus
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        fsGroup: 65534
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.13.7
+          args:
+            - --config.file=/etc/prometheus/prometheus.yaml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time=7d
+            - --storage.tsdb.retention.size=8GB
+            - --storage.tsdb.wal-compression
+            - --web.listen-address=0.0.0.0:9090
+          ports: [{containerPort: 9090, name: http}]
+          readinessProbe:
+            httpGet: {path: /-/ready, port: 9090}
+            periodSeconds: 10
+            failureThreshold: 30
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "1", memory: 1536Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - {name: config, mountPath: /etc/prometheus, readOnly: true}
+            - {name: rules, mountPath: /etc/prometheus/rules, readOnly: true}
+            - {name: data, mountPath: /prometheus}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: config, configMap: {name: prometheus-config}}
+        - {name: rules, configMap: {name: prometheus-rules}}
+        - {name: data, persistentVolumeClaim: {claimName: prometheus-data}}
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: prometheus, namespace: observability}
+spec:
+  selector: {app: prometheus}
+  ports: [{name: http, port: 9090, targetPort: 9090}]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: alertmanager-data, namespace: observability}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: alertmanager, namespace: observability}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: alertmanager}}
+  template:
+    metadata: {labels: {app: alertmanager}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        fsGroup: 65534
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: alertmanager
+          image: prom/alertmanager:v0.35.1
+          args:
+            - --config.file=/etc/alertmanager/alertmanager.yaml
+            - --storage.path=/alertmanager
+            - --web.listen-address=0.0.0.0:9093
+            - --cluster.listen-address=
+          ports: [{containerPort: 9093, name: http}]
+          readinessProbe:
+            httpGet: {path: /-/ready, port: 9093}
+            periodSeconds: 10
+            failureThreshold: 30
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 250m, memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - {name: config, mountPath: /etc/alertmanager, readOnly: true}
+            - {name: data, mountPath: /alertmanager}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: config, configMap: {name: alertmanager-config}}
+        - {name: data, persistentVolumeClaim: {claimName: alertmanager-data}}
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: alertmanager, namespace: observability}
+spec:
+  selector: {app: alertmanager}
+  ports: [{name: http, port: 9093, targetPort: 9093}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: kube-state-metrics, namespace: observability}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: kube-state-metrics}}
+  template:
+    metadata: {labels: {app: kube-state-metrics}}
+    spec:
+      serviceAccountName: kube-state-metrics
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: kube-state-metrics
+          image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0
+          args:
+            - --resources=deployments,statefulsets,daemonsets,pods,nodes,namespaces
+            - --port=8080
+            - --telemetry-port=8081
+          ports:
+            - {containerPort: 8080, name: http}
+            - {containerPort: 8081, name: telemetry}
+          readinessProbe:
+            httpGet: {path: /healthz, port: 8080}
+            periodSeconds: 10
+            failureThreshold: 30
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 250m, memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            readOnlyRootFilesystem: true
+---
+apiVersion: v1
+kind: Service
+metadata: {name: kube-state-metrics, namespace: observability}
+spec:
+  selector: {app: kube-state-metrics}
+  ports: [{name: http, port: 8080, targetPort: 8080}]
+---
+# Node metrics without hostNetwork/hostPID: host /proc, /sys and the
+# root filesystem are mounted read-only under /host. Network collectors
+# stay off (they would report the pod netns, not the node). It lives in
+# namespace observability-system because PSS baseline (enforced in
+# observability) forbids hostPath volumes; that namespace enforces
+# privileged for this DaemonSet only and its NetworkPolicy lets only
+# Prometheus scrape it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: node-exporter, namespace: observability-system}
+spec:
+  podSelector: {matchLabels: {app: node-exporter}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}}]
+      ports: [{protocol: TCP, port: 9100}]
+  egress:
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: node-exporter, namespace: observability-system}
+spec:
+  selector: {matchLabels: {app: node-exporter}}
+  template:
+    metadata: {labels: {app: node-exporter}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: node-exporter
+          image: prom/node-exporter:v1.13.1
+          args:
+            - --path.rootfs=/host
+            - --path.procfs=/host/proc
+            - --path.sysfs=/host/sys
+            - --collector.disable-defaults
+            - --collector.cpu
+            - --collector.meminfo
+            - --collector.filesystem
+            - --collector.loadavg
+            - --collector.diskstats
+            - --collector.uname
+            - --collector.time
+            - --collector.vmstat
+            - --collector.stat
+            - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run/k3s/.+|var/lib/docker/.+|var/lib/kubelet/.+)($|/)
+            - --web.listen-address=0.0.0.0:9100
+          ports: [{containerPort: 9100, name: http}]
+          readinessProbe:
+            httpGet: {path: /metrics, port: 9100}
+            periodSeconds: 10
+            failureThreshold: 30
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 250m, memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - {name: host-root, mountPath: /host, readOnly: true, mountPropagation: HostToContainer}
+      volumes:
+        - name: host-root
+          hostPath: {path: /, type: Directory}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: node-exporter, namespace: observability-system}
+spec:
+  selector: {app: node-exporter}
+  ports: [{name: http, port: 9100, targetPort: 9100}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: blackbox-exporter, namespace: observability}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: blackbox-exporter}}
+  template:
+    metadata: {labels: {app: blackbox-exporter}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: blackbox-exporter
+          image: prom/blackbox-exporter:v0.29.1
+          args:
+            - --config.file=/etc/blackbox/blackbox.yaml
+            - --web.listen-address=0.0.0.0:9115
+          ports: [{containerPort: 9115, name: http}]
+          readinessProbe:
+            httpGet: {path: /-/healthy, port: 9115}
+            periodSeconds: 10
+            failureThreshold: 30
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - {name: config, mountPath: /etc/blackbox, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: config, configMap: {name: blackbox-config}}
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: blackbox-exporter, namespace: observability}
+spec:
+  selector: {app: blackbox-exporter}
+  ports: [{name: http, port: 9115, targetPort: 9115}]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: loki-data, namespace: observability}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources: {requests: {storage: 10Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: loki, namespace: observability}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: loki}}
+  template:
+    metadata: {labels: {app: loki}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: loki
+          image: grafana/loki:3.7.11
+          args: ["-config.file=/etc/loki/loki.yaml", "-target=all"]
+          env:
+            - {name: GOMEMLIMIT, value: "1200MiB"}
+          ports:
+            - {containerPort: 3100, name: http}
+            - {containerPort: 9096, name: grpc}
+          readinessProbe:
+            httpGet: {path: /ready, port: 3100}
+            periodSeconds: 10
+            failureThreshold: 30
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "1", memory: 1536Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - {name: config, mountPath: /etc/loki, readOnly: true}
+            - {name: data, mountPath: /loki}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: config, configMap: {name: loki-config}}
+        - {name: data, persistentVolumeClaim: {claimName: loki-data}}
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: loki, namespace: observability}
+spec:
+  selector: {app: loki}
+  ports:
+    - {name: http, port: 3100, targetPort: 3100}
+    - {name: grpc, port: 9096, targetPort: 9096}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: alloy-data, namespace: observability}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: alloy, namespace: observability}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: alloy}}
+  template:
+    metadata: {labels: {app: alloy}}
+    spec:
+      serviceAccountName: alloy
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: alloy
+          image: grafana/alloy:v1.22.0
+          args:
+            - run
+            - /etc/alloy/config.alloy
+            - --storage.path=/var/lib/alloy
+            - --server.http.listen-addr=0.0.0.0:12345
+            - --disable-reporting
+          env:
+            - {name: GOMEMLIMIT, value: "600MiB"}
+            - {name: HOME, value: /var/lib/alloy}
+          ports: [{containerPort: 12345, name: http}]
+          readinessProbe:
+            httpGet: {path: /-/ready, port: 12345}
+            periodSeconds: 10
+            failureThreshold: 30
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 768Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - {name: config, mountPath: /etc/alloy, readOnly: true}
+            - {name: data, mountPath: /var/lib/alloy}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: config, configMap: {name: alloy-config}}
+        - {name: data, persistentVolumeClaim: {claimName: alloy-data}}
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: alloy, namespace: observability}
+spec:
+  selector: {app: alloy}
+  ports: [{name: http, port: 12345, targetPort: 12345}]
+---
+# Grafana secrets from OpenBao (kv/platform/grafana, written by
+# 22-observability.sh): break-glass admin password, OIDC client secret,
+# read-only PostgreSQL password for the gateway usage view.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: grafana-secrets, namespace: observability}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {name: openbao, kind: ClusterSecretStore}
+  target: {name: grafana-secrets, creationPolicy: Owner}
+  data:
+    - secretKey: GF_SECURITY_ADMIN_PASSWORD
+      remoteRef: {key: platform/grafana, property: GF_SECURITY_ADMIN_PASSWORD}
+    - secretKey: GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET
+      remoteRef: {key: platform/grafana, property: GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET}
+    - secretKey: GRAFANA_DB_PASSWORD
+      remoteRef: {key: platform/grafana, property: GRAFANA_DB_PASSWORD}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: grafana-data, namespace: observability}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources: {requests: {storage: 2Gi}}
+---
+# Grafana behind Keycloak OIDC, ai-platform-admin only: the login form
+# is disabled, generic OAuth is strict about the role attribute (no
+# ai-platform-admin group = no role = login denied) and allowed_groups
+# pins the same group. The local admin password is break-glass only
+# (API/basic auth, /root/grafana-admin-password). Token/userinfo calls
+# go to the in-cluster Keycloak service, the browser redirect uses the
+# public URL (same split as the builder OIDC proxy). The groups claim
+# comes from a protocol mapper on the Keycloak client, not from a
+# "groups" scope (Keycloak rejects unknown scopes).
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: grafana, namespace: observability}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: grafana}}
+  template:
+    metadata: {labels: {app: grafana}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 472
+        fsGroup: 472
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: grafana
+          image: grafana/grafana:13.4.0
+          env:
+            - {name: GF_SERVER_ROOT_URL, value: "https://grafana.vib.xmob.cz"}
+            - {name: GF_SERVER_DOMAIN, value: grafana.vib.xmob.cz}
+            - {name: GF_SECURITY_ADMIN_USER, value: admin}
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: grafana-secrets, key: GF_SECURITY_ADMIN_PASSWORD}}
+            - {name: GF_AUTH_DISABLE_LOGIN_FORM, value: "true"}
+            - {name: GF_USERS_ALLOW_SIGN_UP, value: "false"}
+            - {name: GF_AUTH_GENERIC_OAUTH_ENABLED, value: "true"}
+            - {name: GF_AUTH_GENERIC_OAUTH_NAME, value: Keycloak}
+            - {name: GF_AUTH_GENERIC_OAUTH_CLIENT_ID, value: grafana}
+            - name: GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: grafana-secrets, key: GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET}}
+            - {name: GF_AUTH_GENERIC_OAUTH_SCOPES, value: "openid email profile"}
+            - {name: GF_AUTH_GENERIC_OAUTH_AUTH_URL, value: "https://auth.vib.xmob.cz/realms/viberator/protocol/openid-connect/auth"}
+            - {name: GF_AUTH_GENERIC_OAUTH_TOKEN_URL, value: "http://keycloak.identity.svc.cluster.local:8080/realms/viberator/protocol/openid-connect/token"}
+            - {name: GF_AUTH_GENERIC_OAUTH_API_URL, value: "http://keycloak.identity.svc.cluster.local:8080/realms/viberator/protocol/openid-connect/userinfo"}
+            - {name: GF_AUTH_GENERIC_OAUTH_USE_PKCE, value: "true"}
+            - {name: GF_AUTH_GENERIC_OAUTH_ALLOW_SIGN_UP, value: "true"}
+            - {name: GF_AUTH_GENERIC_OAUTH_AUTO_LOGIN, value: "false"}
+            - {name: GF_AUTH_GENERIC_OAUTH_EMAIL_ATTRIBUTE_PATH, value: email}
+            - {name: GF_AUTH_GENERIC_OAUTH_NAME_ATTRIBUTE_PATH, value: name}
+            - {name: GF_AUTH_GENERIC_OAUTH_LOGIN_ATTRIBUTE_PATH, value: preferred_username}
+            - {name: GF_AUTH_GENERIC_OAUTH_GROUPS_ATTRIBUTE_PATH, value: groups}
+            - {name: GF_AUTH_GENERIC_OAUTH_ALLOWED_GROUPS, value: ai-platform-admin}
+            - {name: GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH, value: "contains(groups[*], 'ai-platform-admin') && 'Admin' || ''"}
+            - {name: GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT, value: "true"}
+            - name: GRAFANA_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: grafana-secrets, key: GRAFANA_DB_PASSWORD}}
+            - {name: GF_METRICS_ENABLED, value: "true"}
+            # No internet egress from this namespace; do not let the
+            # plugin background installer try grafana.com on startup.
+            - {name: GF_PLUGINS_PREINSTALL_DISABLED, value: "true"}
+            - {name: GF_PLUGINS_PLUGIN_ADMIN_ENABLED, value: "false"}
+            - {name: GF_ANALYTICS_REPORTING_ENABLED, value: "false"}
+            - {name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false"}
+            - {name: GF_PATHS_PROVISIONING, value: /etc/grafana/provisioning}
+          ports: [{containerPort: 3000, name: http}]
+          readinessProbe:
+            httpGet: {path: /api/health, port: 3000}
+            periodSeconds: 10
+            failureThreshold: 30
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 768Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/grafana}
+            - {name: dashboards, mountPath: /var/lib/grafana/dashboards, readOnly: true}
+            - {name: provisioning-datasources, mountPath: /etc/grafana/provisioning/datasources, readOnly: true}
+            - {name: provisioning-dashboards, mountPath: /etc/grafana/provisioning/dashboards, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: data, persistentVolumeClaim: {claimName: grafana-data}}
+        - {name: dashboards, configMap: {name: grafana-dashboard}}
+        - {name: provisioning-datasources, configMap: {name: grafana-datasources}}
+        - {name: provisioning-dashboards, configMap: {name: grafana-dashboard-provider}}
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: grafana, namespace: observability}
+spec:
+  selector: {app: grafana}
+  ports: [{name: http, port: 3000, targetPort: 3000}]
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: grafana-vib-xmob-cz, namespace: observability}
+spec:
+  secretName: grafana-vib-xmob-cz-tls
+  issuerRef: {name: letsencrypt-prod, kind: ClusterIssuer}
+  dnsNames: [grafana.vib.xmob.cz]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: grafana, namespace: observability}
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [grafana.vib.xmob.cz]
+      secretName: grafana-vib-xmob-cz-tls
+  rules:
+    - host: grafana.vib.xmob.cz
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: grafana, port: {number: 3000}}
+---
+# Alloy log access: pods + pods/log read in exactly the platform
+# namespaces it collects (platform/observability/alloy.alloy), as
+# namespaced Roles instead of a cluster-wide log reader.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: viberator-alloy-logs, namespace: identity}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: viberator-alloy-logs, namespace: identity}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: viberator-alloy-logs}
+subjects:
+  - {kind: ServiceAccount, name: alloy, namespace: observability}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: viberator-alloy-logs, namespace: forgejo}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: viberator-alloy-logs, namespace: forgejo}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: viberator-alloy-logs}
+subjects:
+  - {kind: ServiceAccount, name: alloy, namespace: observability}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: viberator-alloy-logs, namespace: chat}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: viberator-alloy-logs, namespace: chat}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: viberator-alloy-logs}
+subjects:
+  - {kind: ServiceAccount, name: alloy, namespace: observability}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: viberator-alloy-logs, namespace: gateway}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: viberator-alloy-logs, namespace: gateway}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: viberator-alloy-logs}
+subjects:
+  - {kind: ServiceAccount, name: alloy, namespace: observability}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: viberator-alloy-logs, namespace: data}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: viberator-alloy-logs, namespace: data}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: viberator-alloy-logs}
+subjects:
+  - {kind: ServiceAccount, name: alloy, namespace: observability}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: viberator-alloy-logs, namespace: egress}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: viberator-alloy-logs, namespace: egress}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: viberator-alloy-logs}
+subjects:
+  - {kind: ServiceAccount, name: alloy, namespace: observability}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: viberator-alloy-logs, namespace: observability}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: viberator-alloy-logs, namespace: observability}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: viberator-alloy-logs}
+subjects:
+  - {kind: ServiceAccount, name: alloy, namespace: observability}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: viberator-alloy-logs, namespace: cert-manager}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: viberator-alloy-logs, namespace: cert-manager}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: viberator-alloy-logs}
+subjects:
+  - {kind: ServiceAccount, name: alloy, namespace: observability}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: viberator-alloy-logs, namespace: kyverno}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: viberator-alloy-logs, namespace: kyverno}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: viberator-alloy-logs}
+subjects:
+  - {kind: ServiceAccount, name: alloy, namespace: observability}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: viberator-alloy-logs, namespace: kube-system}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: viberator-alloy-logs, namespace: kube-system}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: viberator-alloy-logs}
+subjects:
+  - {kind: ServiceAccount, name: alloy, namespace: observability}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: viberator-alloy-logs, namespace: cattle-system}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: viberator-alloy-logs, namespace: cattle-system}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: viberator-alloy-logs}
+subjects:
+  - {kind: ServiceAccount, name: alloy, namespace: observability}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: viberator-alloy-logs, namespace: cattle-fleet-system}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: viberator-alloy-logs, namespace: cattle-fleet-system}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: viberator-alloy-logs}
+subjects:
+  - {kind: ServiceAccount, name: alloy, namespace: observability}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: viberator-alloy-logs, namespace: observability-system}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: viberator-alloy-logs, namespace: observability-system}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: viberator-alloy-logs}
+subjects:
+  - {kind: ServiceAccount, name: alloy, namespace: observability}

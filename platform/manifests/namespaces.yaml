@@ -217,3 +217,18 @@ spec:
     - type: Container
       default: {cpu: '1', memory: 1Gi}
       defaultRequest: {cpu: 100m, memory: 128Mi}
+---
+# Node-exporter only (#17): PSS baseline forbids the read-only hostPath
+# mount of / it needs, so this namespace enforces privileged while the
+# DaemonSet itself stays restricted-clean otherwise (non-root, drop
+# ALL, read-only rootfs, no SA token). NetworkPolicy in
+# observability.yaml lets only namespace observability scrape it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: observability-system
+  labels:
+    app.kubernetes.io/part-of: viberator
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/warn: baseline
+    pod-security.kubernetes.io/audit: baseline

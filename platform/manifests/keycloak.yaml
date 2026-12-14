@@ -59,6 +59,9 @@ spec:
   selector: {app: keycloak}
   ports:
     - {name: http, port: 8080, targetPort: 8080}
+    # Management/health port; NetworkPolicy opens it only to the
+    # observability namespace (component-ingress.yaml, #17).
+    - {name: management, port: 9000, targetPort: 9000}
 ---
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute

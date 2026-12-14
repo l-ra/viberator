@@ -1,0 +1,41 @@
+# Grafana datasources, provisioned from git (phase 6 step 7, #17).
+# The PostgreSQL datasource reads only the observability_gateway_usage
+# view (per-key request/token aggregates) through the grafana_ro role;
+# it has no access to request payloads or budget tables. The password
+# comes from the grafana-secrets ExternalSecret via the environment.
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus.observability.svc.cluster.local:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 30s
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki.observability.svc.cluster.local:3100
+    editable: false
+    jsonData:
+      maxLines: 1000
+  - name: Gateway usage (PostgreSQL)
+    uid: gateway-postgres
+    type: postgres
+    access: proxy
+    url: postgres-rw.data.svc.cluster.local:5432
+    user: grafana_ro
+    editable: false
+    jsonData:
+      database: gateway
+      sslmode: disable
+      postgresVersion: 1800
+      maxOpenConns: 5
+      maxIdleConns: 2
+      connMaxLifetime: 14400
+      timescaledb: false
+    secureJsonData:
+      password: $__env{GRAFANA_DB_PASSWORD}

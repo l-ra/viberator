@@ -1,0 +1,14 @@
+# Grafana dashboard provisioning (phase 6 step 7, issue #17).
+# Dashboards are managed from git; UI edits are not persisted back.
+apiVersion: 1
+providers:
+  - name: viberator
+    orgId: 1
+    folder: ""
+    type: file
+    disableDeletion: true
+    updateIntervalSeconds: 60
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

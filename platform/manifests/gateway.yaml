@@ -80,6 +80,7 @@ spec:
           args: ["-f", "/config/config.yaml"]
           ports:
             - {containerPort: 4000, name: llm}
+            - {containerPort: 15020, name: stats}
           readinessProbe:
             tcpSocket: {port: 4000}
             periodSeconds: 5
@@ -125,3 +126,6 @@ spec:
   ports:
     - {name: llm, port: 4000, targetPort: 4000}
     - {name: key-admin, port: 15001, targetPort: 15001}
+    # Prometheus stats listener; NetworkPolicy opens it only to the
+    # observability namespace (component-ingress.yaml, #17).
+    - {name: stats, port: 15020, targetPort: 15020}

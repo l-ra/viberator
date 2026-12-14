@@ -1,0 +1,19 @@
+# Alertmanager (phase 6 step 7, issue #17).
+# Pilot decision: no external notification channel yet. Alerts are
+# grouped and visible in the Alertmanager UI (in-cluster only, via
+# port-forward) and on the Grafana dashboard. Choosing a channel
+# (e-mail / webhook / chat) and its credentials is a decision for Lu;
+# add a receiver here when it is made. Nothing is silently dropped:
+# the null receiver is explicit.
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: "null"
+  group_by: [alertname, job, instance]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+receivers:
+  - name: "null"
