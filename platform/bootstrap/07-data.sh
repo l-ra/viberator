@@ -21,7 +21,7 @@ helm repo update >/dev/null
 
 helm upgrade --install cnpg cnpg/cloudnative-pg --version "${CNPG_CHART}" -n data --wait --timeout 5m
 k3s kubectl apply -f platform/manifests/postgres.yaml
-k3s kubectl -n data wait --for=condition=Ready cluster/postgres --timeout=600s
+k3s kubectl -n data wait --for=condition=Ready clusters.postgresql.cnpg.io/postgres --timeout=600s
 
 helm upgrade --install seaweedfs seaweedfs/seaweedfs --version "${SEAWEEDFS_CHART}" \
   -n data -f platform/values/seaweedfs.yaml --wait --timeout 10m
