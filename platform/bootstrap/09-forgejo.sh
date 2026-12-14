@@ -46,8 +46,8 @@ fi
 
 # Forgejo admin user + OAuth source (CLI inside pod, run as git user 1000).
 fj() { k3s kubectl -n forgejo exec deploy/forgejo -- forgejo "$@"; }
-fj admin user create --username admin --password "$(cat /root/forgejo-admin-password)" \
-  --email admin@vib.xmob.cz --admin 2>/dev/null || true
+fj admin user create --username platform-admin --password "$(cat /root/forgejo-admin-password)" \
+  --email platform-admin@vib.xmob.cz --admin 2>/dev/null || true
 if ! fj admin auth list 2>/dev/null | grep -qi keycloak; then
   fj admin auth add-oauth --name keycloak --provider openidConnect \
     --key forgejo --secret "${OIDC_SECRET}" \

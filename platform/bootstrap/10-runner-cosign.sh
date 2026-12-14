@@ -21,7 +21,7 @@ cp /root/cosign.pub platform/cosign.pub
 
 # Runner registration token via Forgejo admin API.
 ADMIN_PASS="$(cat /root/forgejo-admin-password)"
-TOKEN="$(curl -s -u "admin:${ADMIN_PASS}" \
+TOKEN="$(curl -s -u "platform-admin:${ADMIN_PASS}" \
   https://git.vib.xmob.cz/api/v1/admin/actions/runners/registration-token | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
 k3s kubectl -n sandbox create secret generic forgejo-runner-token \
   --from-literal=token="${TOKEN}" --dry-run=client -o yaml | k3s kubectl apply -f -
@@ -30,4 +30,4 @@ k3s kubectl apply -f platform/manifests/kube-api-egress.yaml >/dev/null
 k3s kubectl apply -f platform/manifests/forgejo-runner.yaml
 k3s kubectl -n sandbox rollout status deploy/forgejo-runner --timeout=300s
 sleep 10
-curl -s -u "admin:${ADMIN_PASS}" https://git.vib.xmob.cz/api/v1/admin/actions/runners | head -c 400; echo
+curl -s -u "platform-admin:${ADMIN_PASS}" https://git.vib.xmob.cz/api/v1/admin/actions/runners | head -c 400; echo
