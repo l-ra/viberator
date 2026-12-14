@@ -42,7 +42,11 @@ updated in batches. Last updated 2026-12-14.
   Helm chart, CI with template-rule checks; provisioning script creates
   DB role/db, S3 bucket, Keycloak client + app-<name>-user/admin
   groups, Forgejo repo, OpenBao secret + ExternalSecret; deploy via
-  Fleet GitRepo by image digest. Known shortcuts below.
+  Fleet GitRepo by image digest. Since 2026-12-14 (phase 6 step 2):
+  per-app S3 identity (own key, own bucket only, via weed shell
+  s3.configure) instead of SeaweedFS admin creds, and image pull via
+  dedicated non-admin registry-pull user with a read:package-only token
+  (18-registry-pull.sh) instead of Forgejo admin in the pull secret.
 - #13 Builder agent: OpenCode serve in namespace agents under gVisor,
   managed config pinning the provider to agentgateway with the builder
   virtual key, https://builder.vib.xmob.cz. OIDC proxy still TODO
@@ -67,27 +71,24 @@ updated in batches. Last updated 2026-12-14.
 
 Remaining known gaps from the install log, roughly in dependency order:
 
-1. #12 remainder: per-app S3 identity instead of SeaweedFS admin creds;
-   read-only registry pull token instead of Forgejo admin in the image
-   pull secret.
-2. #8 remainder: Docker backend for the CI runner so images build in
+1. #8 remainder: Docker backend for the CI runner so images build in
    the sandbox instead of on the host; Trivy scan in CI.
-3. #6/#15: Kyverno admission policies (reject unsigned images and
+2. #6/#15: Kyverno admission policies (reject unsigned images and
    images from other registries, enforce gVisor for sandbox/preview).
-4. #13 remainder: OIDC proxy in front of the builder agent instead of
+3. #13 remainder: OIDC proxy in front of the builder agent instead of
    the shared server password.
-5. #4 remainder: ADR records in docs/adr/ for decisions already made.
-6. Observability: light Prometheus/Grafana, short-retention logs.
-7. #11 remainder: off-VPS backups and restore test. Postponed by Lu
+4. #4 remainder: ADR records in docs/adr/ for decisions already made.
+5. Observability: light Prometheus/Grafana, short-retention logs.
+6. #11 remainder: off-VPS backups and restore test. Postponed by Lu
    2026-12-14; needed before real users. OpenBao unseal after restart
    is manual until then.
 
 ## Phase 7 — proof
 
-8. #15 Security acceptance tests and pilot evaluation, completed:
+7. #15 Security acceptance tests and pilot evaluation, completed:
    egress and isolation tests, budget behaviour, approval flow end to
    end, backup restore test (once backups land).
-9. #16 Post-pilot: Pi/Codex adapters, voice channel, Rancher migration
+8. #16 Post-pilot: Pi/Codex adapters, voice channel, Rancher migration
     to a management cluster.
 
 ## Decisions
@@ -106,5 +107,5 @@ Remaining known gaps from the install log, roughly in dependency order:
 
 Original critical path #6 -> #11 (data) -> #7 -> #8 -> Fleet test ->
 #12 -> #13 -> #14 -> #15 is complete through #14, with #3 -> #9 fed in
-from the side. Remaining critical path: #12/#8 hardening -> #15
+from the side. Remaining critical path: #8 hardening -> #15
 acceptance tests -> pilot evaluation.

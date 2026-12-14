@@ -1,8 +1,21 @@
 #!/usr/bin/env bash
 # Deploy an app via Fleet GitRepo from its Forgejo repo chart/ (#12).
 # Usage: 15-deploy-app.sh <name>
+# Image pull uses the read-only registry-pull token (18-registry-pull.sh),
+# never Forgejo admin credentials.
 set -euo pipefail
 APP="${1:?app name}"
+[ -f /root/registry-pull-token ] || { echo "run 18-registry-pull.sh first (pull token missing)"; exit 1; }
+for ns in apps preview; do
+  k3s kubectl -n "${ns}" create secret docker-registry forgejo-pull \
+    --docker-server=git.vib.xmob.cz \
+    --docker-username=registry-pull \
+    --docker-password="$(cat /root/registry-pull-token)" \
+    --dry-run=client -o yaml | k3s kubectl apply -f - >/dev/null
+  k3s kubectl -n "${ns}" patch serviceaccount default --type=merge \
+    -p '{"imagePullSecrets":[{"name":"forgejo-pull"}]}' >/dev/null
+done
+echo "pull secret forgejo-pull ok (registry-pull, read:package)"
 RANCHER=https://rancher.vib.xmob.cz
 TOKEN=$(curl -s -X POST "$RANCHER/v3-public/localProviders/local?action=login" \
   -H 'Content-Type: application/json' \

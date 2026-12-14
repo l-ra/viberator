@@ -111,3 +111,17 @@ secrets through OpenBao/External Secrets. Image built on host (runner
 still has no Docker backend), cosign-signed, Fleet-deployed by digest.
 E2E with throwaway admin: approve/reject/revoke/expiry/audit all pass,
 test data cleaned up. Details in docs/install-log.md.
+
+## 2026-12-14 Per-app S3 identity + registry pull token (#12, phase 6 step 2)
+
+Apps no longer hold SeaweedFS admin creds: 14-provision-app.sh creates a
+per-app SeaweedFS identity (weed shell s3.configure, dynamic config in the
+filer, Read/Write/List/Tagging on the own bucket only) and merges the
+OpenBao bundle instead of overwriting it. access-approval migrated and
+restarted healthy; foreign-bucket access with the per-app key is 403.
+Image pull no longer uses Forgejo admin: dedicated non-admin user
+registry-pull with a read:package-only token (18-registry-pull.sh), read
+collaborator on app repos (packages are linked to the private repo), pull
+secret in apps+preview; push/git/API with the token fail, kubelet pull
+with imagePullPolicy=Always verified. Throwaway app identity-test
+provisioned and fully cleaned up. Details in docs/install-log.md.

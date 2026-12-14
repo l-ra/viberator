@@ -307,3 +307,58 @@ request (id=1) was left untouched. Still open: nobody has a real
 account yet (bootstrap admin is manual per plan), no SMTP delivery of
 credentials, per-app S3 identity and registry pull token (#12),
 runner Docker backend + Trivy (#8).
+
+## 2026-12-14 Per-app S3 identity + read-only registry pull token (#12, phase 6 step 2)
+
+Closes the two known #12 shortcuts. Backups before the change in
+/root/backups/ (seaweedfs-s3-secret, forgejo-pull, access-approval-secrets,
+apps default SA; 0600).
+
+Per-app S3 identity: SeaweedFS 4.57 dynamic config works alongside the
+chart's static -config file — `weed shell` `s3.configure` identities are
+stored in the filer and merged by the S3 gateway (verified empirically,
+including survival across an S3 gateway rollout restart). 14-provision-app.sh
+now creates user `app-<name>` with actions Read/Write/List/Tagging scoped
+to its own bucket only (`Read:<bucket>` etc.); key material in
+/root/apps/<name>/s3-{access,secret}-key (0600), delivered to the app via
+OpenBao kv/apps/<name> + External Secrets as before. Re-applying
+s3.configure with a key adds a credential instead of replacing it, so the
+script keeps the identity when it already holds exactly the stored key
+(scope refresh only) and delete+recreates otherwise. The OpenBao write in
+14 now merges with the existing bundle instead of overwriting it (the old
+overwrite would have wiped the provisioning keys added by
+17-provisioning.sh). access-approval migrated: its secret no longer holds
+the SeaweedFS admin key, provisioning keys preserved, pod restarted,
+/health 200. Verified with the per-app key: put/get/list/delete in own
+bucket 200/204, foreign bucket put/list 403 AccessDenied, bucket creation
+403, ListAllMyBuckets shows only the own bucket.
+
+Read-only registry pull token: new 18-registry-pull.sh (idempotent; run
+before 14/15 for a new app) creates non-admin Forgejo user `registry-pull`
+with a token scoped `read:package` only (password/token in
+/root/registry-pull-{password,token}, 0600), grants it read collaborator
+on every provisioned app repo (packages are linked to the private repo, so
+pull needs repo read; the token scope still blocks git and API reads), and
+installs the `forgejo-pull` dockerconfigjson secret in namespaces apps +
+preview referenced from their default ServiceAccounts. 14-provision-app.sh
+grants the collaborator for new apps; 15-deploy-app.sh refreshes the pull
+secret and fails early if the token is missing. The Forgejo admin
+credentials are gone from the pull secret. Verified: manifest pull by tag
+and digest 200, tags list 200, blob upload and manifest PUT 401, git
+info/refs 403, API repo read/create 403, and a throwaway pod with
+imagePullPolicy=Always pulled the access-approval image through the new
+secret (pod deleted after). Token validation in 18 uses the registry /v2/
+endpoint because a read:package token rightly gets 403 from /user.
+
+Test provisioning of a throwaway app `identity-test` end to end (own S3
+identity, own bucket only, access-approval bucket 403 with its key,
+registry-pull collaborator present, secret synced), then fully cleaned up:
+bucket, identity, DB role/db, Keycloak client+groups, Forgejo repo,
+OpenBao kv, ExternalSecret/secret, /root/apps/identity-test. Idempotent
+re-runs of 14 and 18 verified.
+
+Residual: the Fleet git secret (forgejo-fleet in Rancher local) still uses
+Forgejo admin basic auth for cloning app repos — a read:repository service
+identity is a separate hardening step. registry-pull's account holds read
+collaborator on app repos; only the token scope keeps that to packages, so
+the account password must stay unused (0600 on host, never in a secret).

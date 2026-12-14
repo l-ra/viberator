@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# Provision one platform app (#12): DB role/db, S3 bucket, Keycloak client
-# + groups, Forgejo repo from template, OpenBao secret + ExternalSecret,
-# Fleet GitRepo. Usage: 14-provision-app.sh <name>
+# Provision one platform app (#12): DB role/db, S3 bucket + per-app S3
+# identity (own key, own bucket only), Keycloak client + groups, Forgejo
+# repo from template (+ registry-pull read collaborator, see
+# 18-registry-pull.sh, run that first), OpenBao secret + ExternalSecret.
+# Idempotent; re-running merges into the existing OpenBao bundle so extra
+# keys added by later scripts (e.g. 17-provisioning.sh) survive.
+# Usage: 14-provision-app.sh <name>
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 APP="${1:?app name}"
 HOST="${APP}.vib.xmob.cz"
 mkdir -p "/root/apps/${APP}"
-for f in db-password oidc-secret; do
+for f in db-password oidc-secret s3-access-key s3-secret-key; do
   [ -f "/root/apps/${APP}/${f}" ] || { printf %s "$(openssl rand -hex 24)" > "/root/apps/${APP}/${f}"; chmod 600 "/root/apps/${APP}/${f}"; }
 done
 DB_PASS="$(cat /root/apps/${APP}/db-password)"
@@ -22,7 +26,8 @@ if [ "$(psql_super -tc "SELECT 1 FROM pg_database WHERE datname='${ROLE}'" | tr 
 fi
 echo "db ${ROLE} ok"
 
-# S3 bucket with admin creds (per-app identity: TODO weed s3.configure)
+# S3 bucket created with admin creds; the app itself only ever receives
+# its own per-app identity below, never the admin key.
 S3_ADMIN_KEY=$(k3s kubectl -n data get secret seaweedfs-s3-secret -o jsonpath='{.data.admin_access_key_id}' | base64 -d)
 S3_ADMIN_SECRET=$(k3s kubectl -n data get secret seaweedfs-s3-secret -o jsonpath='{.data.admin_secret_access_key}' | base64 -d)
 APP="$APP" S3_ADMIN_KEY="$S3_ADMIN_KEY" S3_ADMIN_SECRET="$S3_ADMIN_SECRET" python3 - <<'PYEOF'
@@ -48,6 +53,55 @@ try:
     print("bucket", urllib.request.urlopen(req).status)
 except urllib.error.HTTPError as e:
     print("bucket", e.code, e.read()[:200])
+PYEOF
+
+# Per-app S3 identity: SeaweedFS dynamic config via weed shell
+# s3.configure (stored in the filer, merged by the S3 gateway with the
+# static admin/read config from the chart secret; verified on 4.57).
+# User app-<name>, actions Read/Write/List/Tagging on its own bucket
+# only. Key material in /root/apps/<name>/s3-{access,secret}-key (0600).
+# Re-applying with a key ADDS a credential, so: keep the identity when it
+# already holds exactly the stored key, otherwise delete + recreate.
+S3_ACCESS_KEY="$(cat /root/apps/${APP}/s3-access-key)"
+S3_SECRET_KEY="$(cat /root/apps/${APP}/s3-secret-key)"
+APP="$APP" S3_ACCESS_KEY="$S3_ACCESS_KEY" S3_SECRET_KEY="$S3_SECRET_KEY" python3 - <<'PYEOF'
+import json, os, subprocess
+
+app = os.environ["APP"]
+user = f"app-{app}"
+access_key = os.environ["S3_ACCESS_KEY"]
+secret_key = os.environ["S3_SECRET_KEY"]
+actions = "Read,Write,List,Tagging"
+
+def shell(cmd):
+    out = subprocess.check_output(
+        ["k3s", "kubectl", "-n", "data", "exec", "-i", "deploy/seaweedfs-s3",
+         "--", "weed", "shell",
+         "-master=seaweedfs-master.data:9333",
+         "-filer=seaweedfs-filer-client.data:8888"],
+        input=cmd.encode()).decode()
+    return json.loads(out[out.index("{"):])
+
+def identities():
+    return {i["name"]: i for i in shell("s3.configure")["identities"]}
+
+existing = identities().get(user)
+keys = [c["accessKey"] for c in existing.get("credentials", [])] if existing else []
+if existing and keys == [access_key]:
+    shell(f"s3.configure -user={user} -actions={actions} -buckets={app} -apply")
+    print(f"s3 identity {user} ok (existing key, scope refreshed)")
+else:
+    if existing:
+        shell(f"s3.configure -user={user} -delete -apply")
+    shell(f"s3.configure -user={user} -access_key={access_key} "
+          f"-secret_key={secret_key} -actions={actions} -buckets={app} -apply")
+    print(f"s3 identity {user} created (bucket {app} only)")
+
+final = identities()[user]
+want = {f"{a}:{app}" for a in actions.split(",")}
+assert set(final["actions"]) == want, final["actions"]
+assert [c["accessKey"] for c in final["credentials"]] == [access_key]
+print(f"s3 identity {user} actions {sorted(final['actions'])}")
 PYEOF
 
 # Keycloak client + groups
@@ -81,18 +135,44 @@ FG=https://git.vib.xmob.cz/api/v1
 AUTH="platform-admin:$(cat /root/forgejo-admin-password)"
 curl -s -u "$AUTH" -X POST "$FG/user/repos" -H 'Content-Type: application/json' \
   -d "{\"name\":\"${APP}\",\"private\":true,\"default_branch\":\"main\"}" -o /dev/null -w 'forgejo repo %{http_code}\n'
+# Read-only registry pull identity (18-registry-pull.sh): packages are
+# linked to this private repo, so pulling needs repo read. The pull
+# token itself is scoped read:package only.
+code=$(curl -s -u "$AUTH" -X PUT "$FG/repos/platform-admin/${APP}/collaborators/registry-pull" \
+  -H 'Content-Type: application/json' -d '{"permission":"read"}' -o /dev/null -w '%{http_code}')
+echo "registry-pull collaborator read ${code}"
+[ "$code" = "204" ] || echo "WARNING: run 18-registry-pull.sh first, image pull will fail"
 
-# OpenBao secret + ExternalSecret
+# OpenBao secret + ExternalSecret. Merge with the existing bundle so
+# keys added by later scripts (17-provisioning.sh) are not wiped.
 BAO_TOKEN=$(python3 -c 'import json;print(json.load(open("/root/openbao-init.json"))["root_token"])')
+EXISTING="$(k3s kubectl -n data exec openbao-0 -- env BAO_TOKEN="$BAO_TOKEN" BAO_ADDR=http://127.0.0.1:8200 \
+  bao kv get -format=json "kv/apps/${APP}" 2>/dev/null \
+  | python3 -c 'import sys,json;print(json.dumps(json.load(sys.stdin)["data"]["data"]))' 2>/dev/null || echo '{}')"
+MERGED="$(EXISTING="$EXISTING" ROLE="$ROLE" DB_PASS="$DB_PASS" APP="$APP" \
+  S3_ACCESS_KEY="$S3_ACCESS_KEY" S3_SECRET_KEY="$S3_SECRET_KEY" \
+  OIDC_SECRET="$OIDC_SECRET" GATEWAY_KEY="$(cat /root/gateway-builder-key)" python3 - <<'PYEOF'
+import json, os, shlex
+d = json.loads(os.environ["EXISTING"])
+app = os.environ["APP"]
+d.update({
+    "DATABASE_URL": f"postgresql://{os.environ['ROLE']}:{os.environ['DB_PASS']}@postgres-rw.data:5432/{os.environ['ROLE']}",
+    "S3_ENDPOINT": "http://seaweedfs-s3.data:8333",
+    "S3_BUCKET": app,
+    "S3_ACCESS_KEY": os.environ["S3_ACCESS_KEY"],
+    "S3_SECRET_KEY": os.environ["S3_SECRET_KEY"],
+    "OIDC_ISSUER": "https://auth.vib.xmob.cz/realms/viberator",
+    "OIDC_CLIENT_ID": app,
+    "OIDC_CLIENT_SECRET": os.environ["OIDC_SECRET"],
+    "GATEWAY_KEY": os.environ["GATEWAY_KEY"],
+})
+print(" ".join(f"{k}={shlex.quote(str(v))}" for k, v in d.items()))
+PYEOF
+)"
+# shellcheck disable=SC2086
 k3s kubectl -n data exec -i openbao-0 -- env BAO_TOKEN="$BAO_TOKEN" BAO_ADDR=http://127.0.0.1:8200 \
-  bao kv put "kv/apps/${APP}" \
-  DATABASE_URL="postgresql://${ROLE}:${DB_PASS}@postgres-rw.data:5432/${ROLE}" \
-  S3_ENDPOINT="http://seaweedfs-s3.data:8333" S3_BUCKET="${APP}" \
-  S3_ACCESS_KEY="${S3_ADMIN_KEY}" S3_SECRET_KEY="${S3_ADMIN_SECRET}" \
-  OIDC_ISSUER="https://auth.vib.xmob.cz/realms/viberator" \
-  OIDC_CLIENT_ID="${APP}" OIDC_CLIENT_SECRET="${OIDC_SECRET}" \
-  GATEWAY_KEY="$(cat /root/gateway-builder-key)" >/dev/null
-echo "openbao kv/apps/${APP} ok"
+  bao kv put "kv/apps/${APP}" ${MERGED} >/dev/null
+echo "openbao kv/apps/${APP} ok (merged, per-app S3 key)"
 cat <<EOF | k3s kubectl apply -f -
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
@@ -104,4 +184,6 @@ spec:
   dataFrom:
     - extract: {key: apps/${APP}}
 EOF
+k3s kubectl -n apps annotate externalsecret "${APP}-secrets" \
+  "force-sync=$(date +%s)" --overwrite >/dev/null
 echo "provisioned ${APP} -> https://${HOST}"
