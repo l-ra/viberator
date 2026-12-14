@@ -21,7 +21,14 @@ in the same commit or pull request that makes the change.
   Record where a secret lives (host path, vault), never its value.
 - When a manual step was unavoidable, write it down in the install log
   with the exact commands, so the next run can script it.
+- Update `docs/plan.md` (phase/status sections) in the same commit as
+  `docs/worklog.md` and `docs/install-log.md` whenever a step finishes
+  or its status changes. plan.md is the source of truth for current
+  status; the pilot dashboard reads it, so a stale plan.md means a
+  stale dashboard.
 - Update the relevant GitHub issue with what was done and what remains.
+  Issue writes through the connector each need Lu's approval, so batch
+  them for when Lu is present; until then plan.md carries the status.
 - Documentation language is English; issue discussion may be Czech.
 
 ## Working conventions

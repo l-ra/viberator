@@ -79,3 +79,11 @@ chat completions through agentgateway with the chat virtual key
 returned successfully (gpt-6-sol, gpt-5.6-sol; usage reported).
 Note: model names come from the upstream account catalog, not the
 agentgateway catalog expansion; unknown names return model_not_found.
+
+## 2026-12-14 Plan/status sync
+
+docs/plan.md rewritten to actual state (phases 1-4 done, gaps as
+phase 6, proof as phase 7); it had not been updated during
+implementation, so the dashboard showed stale status. AGENTS.md now
+requires updating plan.md in the same commit as worklog/install log.
+GitHub issues still all open; to be updated in a batch with Lu.
