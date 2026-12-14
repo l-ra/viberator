@@ -28,8 +28,12 @@ helm upgrade --install seaweedfs seaweedfs/seaweedfs --version "${SEAWEEDFS_CHAR
 
 helm upgrade --install openbao openbao/openbao --version "${OPENBAO_CHART}" \
   -n data -f platform/values/openbao.yaml --wait --timeout 5m || true
-k3s kubectl -n data rollout status statefulset/openbao --timeout=300s || \
-  k3s kubectl -n data get pods -l app.kubernetes.io/name=openbao
+for i in $(seq 1 60); do
+  phase="$(k3s kubectl -n data get pod openbao-0 -o jsonpath='{.status.phase}' 2>/dev/null || true)"
+  [ "${phase}" = "Running" ] && break
+  sleep 5
+done
+k3s kubectl -n data get pod openbao-0
 
 # Init + unseal OpenBao (once; keys stay on the host).
 bao() { k3s kubectl -n data exec openbao-0 -- env BAO_ADDR=http://127.0.0.1:8200 bao "$@"; }
