@@ -27,7 +27,7 @@ spec:
     - from: [{podSelector: {}}]
       ports: [{protocol: TCP, port: 8080}]
     - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
-      ports: [{protocol: TCP, port: 4180}]
+      ports: [{protocol: TCP, port: 4180}, {protocol: TCP, port: 8089}]
   egress:
     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
       ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
