@@ -65,6 +65,9 @@ spec:
               valueFrom: {secretKeyRef: {name: open-webui-secrets, key: gateway-key}}
             - {name: ENABLE_DIRECT_CONNECTIONS, value: "false"}
             - {name: VECTOR_DB, value: pgvector}
+            - {name: HTTPS_PROXY, value: "http://egress-proxy.egress:3128"}
+            - {name: HTTP_PROXY, value: "http://egress-proxy.egress:3128"}
+            - {name: NO_PROXY, value: "localhost,127.0.0.1,.svc,.cluster.local,agentgateway.gateway,postgres-rw.data,auth.vib.xmob.cz,chat.vib.xmob.cz"}
           readinessProbe:
             httpGet: {path: /health, port: 8080}
             periodSeconds: 10
