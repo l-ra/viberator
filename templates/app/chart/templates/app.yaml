@@ -1,0 +1,65 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{ .Values.name }}, namespace: apps}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: {{ .Values.name }}}}
+  template:
+    metadata: {labels: {app: {{ .Values.name }}}}
+    spec:
+      automountServiceAccountToken: false
+      hostAliases:
+        - ip: 10.43.18.212
+          hostnames: [auth.vib.xmob.cz]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: app
+          image: {{ .Values.image }}
+          ports: [{containerPort: 3000}]
+          envFrom:
+            - secretRef: {name: {{ .Values.name }}-secrets}
+          env:
+            - {name: APP_NAME, value: {{ .Values.name }}}
+            - {name: OIDC_REDIRECT_URI, value: "https://{{ .Values.host }}/auth/callback"}
+          readinessProbe:
+            httpGet: {path: /health, port: 3000}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            readOnlyRootFilesystem: true
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{ .Values.name }}, namespace: apps}
+spec:
+  selector: {app: {{ .Values.name }}}
+  ports: [{port: 3000, targetPort: 3000}]
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: {{ .Values.name }}-tls, namespace: apps}
+spec:
+  secretName: {{ .Values.name }}-tls
+  issuerRef: {name: letsencrypt-prod, kind: ClusterIssuer}
+  dnsNames: [{{ .Values.host }}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: {{ .Values.name }}, namespace: apps}
+spec:
+  ingressClassName: traefik
+  tls: [{hosts: [{{ .Values.host }}], secretName: {{ .Values.name }}-tls}]
+  rules:
+    - host: {{ .Values.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: {{ .Values.name }}, port: {number: 3000}}}

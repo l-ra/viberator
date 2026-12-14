@@ -1,0 +1,17 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: template rules
+        run: |
+          test -f chart/Chart.yaml
+          ! grep -RInE 'kind: (ClusterRole|DaemonSet|StatefulSet)' chart/ || exit 1
+          ! grep -RInE 'hostNetwork|privileged: true' chart/ src/ || exit 1
+      - name: build
+        run: |
+          export HTTPS_PROXY=http://egress-proxy.egress:3128 HTTP_PROXY=http://egress-proxy.egress:3128
+          npm install --no-audit --no-fund
+          npm run build
