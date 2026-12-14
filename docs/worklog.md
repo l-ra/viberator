@@ -174,3 +174,17 @@ rollout, then Enforce; 13 admission test cases pass (signed admitted,
 unsigned/foreign/tag-only/no-gVisor denied), all platform pods and
 hostnames healthy, test artifacts cleaned. Details in
 docs/install-log.md.
+
+## 2026-12-14 ADR records (#4, phase 6 step 6)
+
+Wrote docs/adr/0002-0011 plus index README, in the ADR 0001 format
+(context, decision, consequences), grounded in plan/worklog/install
+log: Keycloak OIDC identity, agentgateway standalone (+ Bifrost
+fallback), Codex OAuth via CLIProxyAPI, k3s + Rancher in Docker +
+Fleet, Forgejo git/issues/CI/registry, Open WebUI + OpenCode builder,
+single app stack template, workload isolation (default-deny, egress
+allowlist, gVisor, Kyverno), data/secrets (CNPG, SeaweedFS, OpenBao),
+agent runtime layer phasing. No secrets or account details; the spike
+account is described only in general terms. Repo bootstrap was
+already complete, so #4 closed with this step. Remaining phase 6:
+observability, off-VPS backups (postponed).

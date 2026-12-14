@@ -86,14 +86,17 @@ updated in batches. Last updated 2026-12-14.
   Forgejo). Audit-first rollout, then Enforce, 13 admission cases
   verified. Migrate policies to CEL types before Kyverno 1.20.
 
+- #4 ADR records (phase 6 step 6, 2026-12-14): docs/adr/ 0001-0011
+  with index README — identity, gateway, Codex OAuth, k3s/Rancher/
+  Fleet, Forgejo, chat/builder, app stack, isolation, data/secrets,
+  agent layer phasing. Repo bootstrap was already done; #4 closed.
+
 ## Phase 6 — hardening and pilot gaps
 
 Remaining known gaps from the install log, roughly in dependency order:
 
-1. #4 remainder: ADR records in docs/adr/ for decisions already made
-   (ADR 0001 CI build/signing done 2026-12-14).
-2. Observability: light Prometheus/Grafana, short-retention logs.
-3. #11 remainder: off-VPS backups and restore test. Postponed by Lu
+1. Observability: light Prometheus/Grafana, short-retention logs.
+2. #11 remainder: off-VPS backups and restore test. Postponed by Lu
    2026-12-14; needed before real users. OpenBao unseal after restart
    is manual until then.
 
