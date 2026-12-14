@@ -117,6 +117,12 @@ updated in batches. Last updated 2026-12-14.
   notification channel yet (decision for Lu). ADR 0012. Observed
   stack cost ~80m CPU / ~0.5 GiB RAM.
 
+- #18 Documentation (2026-12-14): admin/user (Czech)/operator guides
+  in docs/, published at https://docs.vib.xmob.cz behind Keycloak
+  (ai-user+; /admin/ ai-platform-admin only), git-sync + pandoc,
+  auto-updates from main; AGENTS.md requires guide updates in the
+  same commit as behaviour changes.
+
 ## Phase 6 — hardening and pilot gaps
 
 Remaining known gaps from the install log, roughly in dependency order:
