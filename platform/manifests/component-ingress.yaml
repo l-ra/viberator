@@ -1,0 +1,52 @@
+# Cross-namespace ingress for platform components (default-deny only
+# allows intra-namespace + kube-system).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: identity-ingress, namespace: identity}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: forgejo}}}
+        - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: chat}}}
+        - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: apps}}}
+        - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: agents}}}
+        - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gateway}}}
+        - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: sandbox}}}
+        - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: preview}}}
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: data-ingress, namespace: data}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: identity}}}
+        - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: forgejo}}}
+        - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: chat}}}
+        - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gateway}}}
+        - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: apps}}}
+        - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: agents}}}
+        - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: preview}}}
+      ports:
+        - {protocol: TCP, port: 5432}
+        - {protocol: TCP, port: 8333}
+        - {protocol: TCP, port: 8200}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: forgejo-ingress, namespace: forgejo}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: sandbox}}}
+        - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: agents}}}
+        - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: apps}}}
+        - {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: chat}}}
+      ports: [{protocol: TCP, port: 3000}]
