@@ -208,3 +208,17 @@ POST /api/requests creates pending request (verified id=1), admin list/
 decide require app-access-approval-admin group. Provisioning actions on
 approve (Keycloak user, gateway key, Forgejo membership) not yet wired:
 needs service accounts.
+
+## 2026-12-14 Builder agent (#13) + pilot check (#15 partial)
+
+OpenCode 2.5.1 serve in agents ns under gVisor, managed config pinning
+provider to agentgateway with builder virtual key, workspace PVC,
+https://builder.vib.xmob.cz (server password in
+/root/builder-server-password; OIDC proxy TODO). Agent definition is
+the ConfigMap in platform/manifests/builder-agent.yaml.
+Pilot check: all pods Running; rancher/auth/git/chat/builder/
+access-approval https 200/302; gateway rejects no-key 401; cosign
+verify passes for first app image. Not done: Kyverno admission,
+Trivy in CI, runner docker backend, per-app S3 identity, read-only
+registry pull token, approval provisioning wiring, backups (deferred
+by Lu), LLM end-to-end (spike login pending).

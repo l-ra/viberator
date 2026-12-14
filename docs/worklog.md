@@ -65,3 +65,8 @@ spike login. Next: #12 app template + provisioning.
 access-approval deployed via Fleet, health ok, test request pending.
 Pilot success criterion (platform runs + first app created) met except
 LLM path pending spike login. Next: #13 builder agent, #15 tests.
+
+## 2026-12-14 Builder up, pilot check
+
+All components running. Remaining blocker for LLM path: Codex device
+login approval by Lu. Then verify chat/builder model calls, budgets.
