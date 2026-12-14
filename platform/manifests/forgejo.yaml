@@ -26,6 +26,10 @@ spec:
     metadata: {labels: {app: forgejo}}
     spec:
       automountServiceAccountToken: false
+      # Hairpin via Traefik ClusterIP: public IP is not reachable from pods.
+      hostAliases:
+        - ip: 10.43.18.212
+          hostnames: [auth.vib.xmob.cz, git.vib.xmob.cz]
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
