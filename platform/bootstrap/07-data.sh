@@ -37,7 +37,7 @@ k3s kubectl -n data get pod openbao-0
 
 # Init + unseal OpenBao (once; keys stay on the host).
 bao() { k3s kubectl -n data exec openbao-0 -- env BAO_ADDR=http://127.0.0.1:8200 bao "$@"; }
-for i in $(seq 1 30); do bao status >/dev/null 2>&1 && break; bao status 2>&1 | grep -qi sealed && break; sleep 5; done
+for i in $(seq 1 30); do if bao status 2>&1 | grep -qi sealed; then break; fi; sleep 5; done
 if [ ! -s /root/openbao-init.json ]; then
   bao operator init -key-shares=1 -key-threshold=1 -format=json > /root/openbao-init.json
   chmod 600 /root/openbao-init.json
