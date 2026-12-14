@@ -8,10 +8,10 @@ GVISOR_RELEASE="${GVISOR_RELEASE:-20261207.3}"
 
 if ! helm version --short 2>/dev/null | grep -q "${HELM_VERSION}"; then
   tmp="$(mktemp -d)"
-  curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" -o "${tmp}/helm.tgz"
+  curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" -o "${tmp}/helm-${HELM_VERSION}-linux-amd64.tar.gz"
   curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz.sha256sum" -o "${tmp}/helm.sha256sum"
   (cd "${tmp}" && sha256sum -c helm.sha256sum)
-  tar -xzf "${tmp}/helm.tgz" -C "${tmp}"
+  tar -xzf "${tmp}/helm-${HELM_VERSION}-linux-amd64.tar.gz" -C "${tmp}"
   install -m 0755 "${tmp}/linux-amd64/helm" /usr/local/bin/helm
   rm -rf "${tmp}"
 fi
