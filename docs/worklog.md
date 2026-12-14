@@ -35,3 +35,8 @@ CNPG/PostgreSQL 18.7, SeaweedFS S3, OpenBao (raft, unsealed, kv-v2,
 k8s auth), External Secrets + ClusterSecretStore Valid. Lu decisions
 noted: spike uses his ChatGPT Plus with his help at login, backups
 deferred, app stack confirmed TS/React+Vite/Fastify/PostgreSQL/S3/OIDC.
+
+## 2026-12-14 #7 Keycloak
+
+auth.vib.xmob.cz, realm viberator, groups, mandatory TOTP. Verified
+OIDC discovery.

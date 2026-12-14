@@ -135,3 +135,14 @@ service account as OpenBao token reviewer.
 Verified: PostgreSQL 18.7 answers psql, all SeaweedFS pods Running,
 OpenBao Sealed=false, manual kubernetes-auth login as external-secrets
 succeeds, ClusterSecretStore Valid. Off-VPS backups deferred by Lu.
+
+## 2026-12-14 Keycloak (#7)
+
+Keycloak 26.8.2 (`platform/manifests/keycloak.yaml`,
+`platform/bootstrap/08-keycloak.sh`) in namespace identity, PostgreSQL
+database/role `keycloak`, https://auth.vib.xmob.cz via Traefik +
+Let's Encrypt. Realm `viberator`: registration off, password policy
+12+ mixed, groups ai-platform-admin/ai-builder/ai-user, CONFIGURE_TOTP
+as default required action (MFA for everyone). Admin password only in
+/root/keycloak-admin-password. Verified OIDC discovery for the realm.
+OIDC clients are created by each component step (Forgejo, Open WebUI...).
