@@ -26,8 +26,13 @@ updated in batches. Last updated 2026-12-14.
   groups ai-platform-admin/ai-builder/ai-user, TOTP required for
   everyone, registration off.
 - #8 Forgejo 17.0.3 at https://git.vib.xmob.cz, Keycloak OIDC, OCI
-  registry, Actions runner idle in sandbox under gVisor (host executor,
-  no Docker backend yet), cosign keypair (public key in repo).
+  registry, Actions runner in sandbox under gVisor (host executor,
+  rootless buildah 1.42.2 + Trivy 0.77.0, ephemeral jobs, localhost
+  seccomp profile), cosign keypair (public key in repo). Since
+  2026-12-14 (phase 6 step 4): app images build and scan in CI, app
+  repos in org ai-platform hold no secrets, release-signing repo alone
+  holds the cosign key + ci-release token, pushes/signs after merge
+  and opens a digest PR (ADR 0001).
 - #9 agentgateway v1.6.0 standalone + CLIProxyAPI v8.1.25, virtual keys
   chat (2M tokens/day) and builder (5M/day), strict mode, 401 without
   key verified. Only the gateway namespace may egress to LLM providers.
@@ -74,13 +79,12 @@ updated in batches. Last updated 2026-12-14.
 
 Remaining known gaps from the install log, roughly in dependency order:
 
-1. #8 remainder: Docker backend for the CI runner so images build in
-   the sandbox instead of on the host; Trivy scan in CI.
-2. #6/#15: Kyverno admission policies (reject unsigned images and
+1. #6/#15: Kyverno admission policies (reject unsigned images and
    images from other registries, enforce gVisor for sandbox/preview).
-3. #4 remainder: ADR records in docs/adr/ for decisions already made.
-4. Observability: light Prometheus/Grafana, short-retention logs.
-5. #11 remainder: off-VPS backups and restore test. Postponed by Lu
+2. #4 remainder: ADR records in docs/adr/ for decisions already made
+   (ADR 0001 CI build/signing done 2026-12-14).
+3. Observability: light Prometheus/Grafana, short-retention logs.
+4. #11 remainder: off-VPS backups and restore test. Postponed by Lu
    2026-12-14; needed before real users. OpenBao unseal after restart
    is manual until then.
 
@@ -108,5 +112,5 @@ Remaining known gaps from the install log, roughly in dependency order:
 
 Original critical path #6 -> #11 (data) -> #7 -> #8 -> Fleet test ->
 #12 -> #13 -> #14 -> #15 is complete through #14, with #3 -> #9 fed in
-from the side. Remaining critical path: #8 hardening -> #15
+from the side. Remaining critical path: Kyverno admission -> #15
 acceptance tests -> pilot evaluation.

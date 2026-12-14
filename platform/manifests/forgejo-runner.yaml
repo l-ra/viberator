@@ -1,35 +1,61 @@
-# Forgejo Actions runner in sandbox under gVisor (#8). Host executor for
-# the pilot: jobs run inside this pod, no Docker daemon, no k8s credentials.
-# Registration token comes from secret forgejo-runner-token (created by script).
+# Forgejo Actions runner in sandbox under gVisor (#8, phase 6 step 4).
+# Host executor: jobs run inside this pod, no Docker daemon, no k8s
+# credentials (automount off), egress only via the squid allowlist proxy
+# plus Forgejo/Keycloak/gateway service ports (sandbox NetworkPolicy).
+# Image builds use rootless buildah (platform/runner/Dockerfile); that
+# needs user namespaces + mount inside the gVisor guest, which the
+# RuntimeDefault seccomp profile blocks. The Localhost profile
+# platform/seccomp/ci-runner.json (Docker default + keyctl and the
+# mount/namespace syscall group, clone namespace flags still masked,
+# clone3 still ENOSYS) is installed on the node by
+# 20-ci-build-sign.sh into /var/lib/kubelet/seccomp/. The pod stays
+# restricted-PSS compliant: non-root, drop ALL, no privilege escalation.
+# Ephemeral jobs: register --ephemeral + one-job --wait in a loop, so
+# Forgejo deletes the runner registration after every job; the loop
+# wipes the job workspace/build storage and kills leftover job processes
+# between jobs. (Exiting the container per job instead would hit kubelet
+# CrashLoopBackOff and delay every second job by minutes.)
+# Registration token comes from secret forgejo-runner-token (10-*.sh).
+# Image pull uses the read-only registry-pull secret (18-*.sh).
 apiVersion: apps/v1
 kind: Deployment
 metadata: {name: forgejo-runner, namespace: sandbox}
 spec:
   replicas: 1
+  strategy: {type: Recreate}
   selector: {matchLabels: {app: forgejo-runner}}
   template:
     metadata: {labels: {app: forgejo-runner}}
     spec:
       runtimeClassName: gvisor
       automountServiceAccountToken: false
+      imagePullSecrets:
+        - {name: forgejo-pull}
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
-        seccompProfile: {type: RuntimeDefault}
+        seccompProfile: {type: Localhost, localhostProfile: ci-runner.json}
       hostAliases:
         - ip: 10.43.18.212
           hostnames: [git.vib.xmob.cz, auth.vib.xmob.cz]
       containers:
         - name: runner
-          image: code.forgejo.org/forgejo/runner:12.13.3
-          command: ["sh", "-c", "forgejo-runner register --no-interactive --instance https://git.vib.xmob.cz --token \"$RUNNER_TOKEN\" --name pilot-sandbox --labels ubuntu-latest:host && forgejo-runner daemon"]
+          # platform/runner/Dockerfile, tag 12.13.3-ci.4
+          image: git.vib.xmob.cz/platform-admin/forgejo-runner@sha256:bcc55b20dcb3608fa3f275271578c879ac6b308127e14ab44ea2f414cf76e0d7
+          command: ["sh", "-c", "while true; do chmod -R u+w /tmp/ci-storage 2>/dev/null; rm -rf /tmp/.cache /tmp/ci-home /tmp/ci-storage /tmp/ci-runroot /tmp/ci-run /tmp/image.tar; forgejo-runner register --no-interactive --instance https://git.vib.xmob.cz --token \"$RUNNER_TOKEN\" --name pilot-sandbox --labels ubuntu-latest:host --ephemeral && forgejo-runner one-job --wait; for p in /proc/[0-9]*; do pid=${p#/proc/}; if [ \"$pid\" != \"1\" ] && [ \"$pid\" != \"$$\" ]; then kill -9 \"$pid\" 2>/dev/null; fi; done; sleep 2; done"]
           env:
             - name: RUNNER_TOKEN
               valueFrom: {secretKeyRef: {name: forgejo-runner-token, key: token}}
             - {name: HOME, value: /tmp}
+            - {name: HTTPS_PROXY, value: "http://egress-proxy.egress:3128"}
+            - {name: HTTP_PROXY, value: "http://egress-proxy.egress:3128"}
+            - {name: https_proxy, value: "http://egress-proxy.egress:3128"}
+            - {name: http_proxy, value: "http://egress-proxy.egress:3128"}
+            - {name: NO_PROXY, value: "git.vib.xmob.cz,auth.vib.xmob.cz,localhost,127.0.0.1"}
+            - {name: no_proxy, value: "git.vib.xmob.cz,auth.vib.xmob.cz,localhost,127.0.0.1"}
           resources:
-            requests: {cpu: 250m, memory: 512Mi}
-            limits: {cpu: "2", memory: 2Gi}
+            requests: {cpu: 500m, memory: 1Gi}
+            limits: {cpu: "4", memory: 4Gi}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL]}

@@ -93,15 +93,10 @@ if not token:
 else:
     print("forgejo token exists and valid")
 
-# Packages are linked to the private app repo; pull requires read access
-# to that repo. Grant read collaborator on every provisioned app repo.
-apps = sorted(os.listdir("/root/apps")) if os.path.isdir("/root/apps") else []
-for app in apps:
-    code, _ = call(
-        "PUT",
-        f"{FG}/repos/platform-admin/{app}/collaborators/registry-pull",
-        {"permission": "read"}, AH)
-    print(f"collaborator read on platform-admin/{app}", code)
+# Packages are linked to the private app repo in org ai-platform; pull
+# requires read access via team ai-platform/registry-pull, wired per app
+# by 20-ci-build-sign.sh (called from 14-provision-app.sh).
+print("registry-pull team access: see 20-ci-build-sign.sh")
 PYEOF
 
 # Pull secret in the namespaces that run app images + default SA reference.

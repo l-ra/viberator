@@ -427,3 +427,112 @@ change: /root/backups/{builder,netpol}-pre-oidc-20261214-110435.yaml
 one shared OpenCode instance/workspace for all builders (per-user
 instances are a later step), session cookie holds OAuth tokens
 (12 h expiry, 1 h refresh re-checks groups).
+
+## 2026-12-14 CI build in sandbox + Trivy + release signing (#8, phase 6 step 4)
+
+Decision record: docs/adr/0001-ci-build-and-release-signing.md.
+Repeatable via platform/bootstrap/20-ci-build-sign.sh (idempotent,
+rerun verified several times; 14-provision-app.sh now creates app
+repos in org ai-platform and calls 20 at the end, 15-deploy-app.sh
+points Fleet at ai-platform/<app>.git and patches the GitRepo URL if
+it already exists, 18-registry-pull.sh no longer grants direct
+collaborators).
+
+Builder: rootless buildah 1.42.2-r1 + crun 1.28-r0 + netavark
+1.16.1-r0 inside the existing sandbox runner pod (gVisor, restricted
+PSS, non-root uid 1000, drop ALL, no privilege escalation,
+automountServiceAccountToken=false). No Docker daemon, no privileged
+pod. User namespaces need a relaxed seccomp profile: localhost profile
+platform/seccomp/ci-runner.json (Docker default profile + keyctl,
+mount/umount2, unshare, sethostname/setdomainname, pivot_root, chroot,
+open_tree/move_mount/fsopen/fsmount/fspick/mount_setattr, setns;
+clone/clone3 stay masked as in Docker's profile - unmasking them broke
+glibc TLS) installed to /var/lib/kubelet/seccomp/ci-runner.json.
+Buildah storage: kernel overlay, ignore_chown_errors=true, OCI
+isolation, --network host (NetworkPolicy still forces egress through
+the squid proxy). Buildah 1.46.1 verified broken in gVisor (overlay
+mount over build context); 1.42.2 verified working, pinned.
+Runner image platform/runner/Dockerfile: upstream
+code.forgejo.org/forgejo/runner:12.13.3 (digest pinned) + buildah,
+crun, netavark, skopeo 1.20.1-r0, curl, jq, unzip, nodejs 24.24.0-r0
+(JS actions), Trivy 0.77.0 and cosign v3.1.6 (checksum-verified
+tarballs). Built on host Docker as bootstrap, pushed to
+git.vib.xmob.cz/platform-admin/forgejo-runner:12.13.3-ci.4, deployment
+pinned by digest sha256:bcc55b20...; pull via registry-pull read
+collaborator + sandbox pull secret. Jobs are ephemeral
+(register --ephemeral + one-job --wait in a loop wiping
+workspace/build storage and killing leftover processes; the container
+itself is reused, tools are root-owned in the image). Egress allowlist
+gained data.forgejo.org (actions mirror for checkout/upload-artifact)
+and bare ghcr.io (squid .ghcr.io matches subdomains only; Trivy DB).
+upload/download-artifact must be @v3 on Forgejo (v4 GHES error);
+checkout @v4 works. Trivy needs GITHUB_TOKEN unset or ghcr.io rejects
+the Forgejo automatic token for the DB pull.
+
+Template CI (templates/app): build + Trivy scan, policy fail on
+fixable CRITICAL/HIGH (--severity CRITICAL,HIGH --ignore-unfixed
+--exit-code 1; DB ghcr.io/aquasecurity/trivy-db:2). PR runs build/scan
+only and upload nothing. Push to protected main uploads image-tar
+artifact (image.tar + commit-sha.txt, 3-day retention). App repos hold
+NO Actions secrets: same-repo PRs can read repo secrets (verified with
+a dummy secret in a throwaway repo). The Forgejo automatic token
+cannot push packages (verified), so publishing lives in release
+signing. Template image hardened so the scan passes: node
+22.24.0-alpine build stage, npm ci with committed package-lock.json,
+dependency bumps within majors, runtime alpine:3.25.0 + copied node
+binary/libs only (no npm layers; scan result zero vulnerabilities).
+Old template image had 6 CRITICAL / 94 HIGH and failed the gate.
+
+Release signing: private repo platform-admin/release-signing
+(platform/release-signing/ in this repo, synced by 20; schedule */5 +
+workflow_dispatch; branch protection, direct push platform-admin
+only) holds Actions secrets COSIGN_KEY, COSIGN_PASSWORD,
+RELEASE_TOKEN. Machine user ci-release (non-admin, token scopes
+write:repository + write/read:package; password/token only in
+/root/ci-release-{password,token} 0600) is in org team
+ai-platform/ci-release (write code/pulls/packages/actions, only the
+app repos it releases); registry-pull moved to team
+ai-platform/registry-pull (read code/packages). Forgejo package push
+requires org team package write - write/admin collaborator on a
+user-owned repo gets 401 (verified), so access-approval was
+transferred platform-admin -> ai-platform (backup
+/root/backups/ci-probe/access-approval-before-org-transfer.json;
+branch protection, collaborators and artifacts preserved, Actions run
+list did not carry over). sign.sh: latest successful push-to-main
+ci.yaml run, artifact commit must equal run commit, skopeo push tagged
+<commit-sha>, registry digest resolved after push (docker-archive copy
+can convert the manifest, tar digest != registry digest), cosign sign
+with signing-config.json without transparency log (cosign 3.1.6
+rejects --tlog-upload=false with the default signing config), verify,
+digest PR updating chart/values.yaml. Branch protection on app main:
+direct push platform-admin only, required check
+"ci / build (pull_request)", required_approvals 0 in the pilot (sole
+human cannot approve own PRs; digest-PR merge is the gate - raise to 1
+when the builder agent has its own Forgejo identity).
+
+Verified end to end 2026-12-14: access-approval PR #1 (template CI/
+Dockerfile/deps) CI run 26 success (build+Trivy in sandbox, upload
+skipped, repo secrets empty); merge -> main run 27 success with
+image-tar artifact; after org transfer README commit -> main run 30
+success, artifact 7; release-signing run 35 success: pushed
+git.vib.xmob.cz/ai-platform/access-approval@sha256:f9ec90c3...,
+cosign verify ok in workflow and independently from the host with
+platform/cosign.pub; digest PR #2 by ci-release (chart/values.yaml
+only, CI run 36 success) merged; Fleet deployed the new digest,
+pod Running 0 restarts, https://access-approval.vib.xmob.cz/health
+200, chart-only merge triggered no new CI run. Runner pod spec
+checked: runtimeClass gvisor, sandbox namespace restricted PSS,
+seccomp Localhost/ci-runner.json, drop ALL, no privilege escalation,
+no SA token. Probe artifacts cleaned with backups in
+/root/backups/ci-probe/ (ci-probe-app repo archive+runs, ci-probe
+namespace objects, probe-scripts ConfigMap, egress netpol before
+revert); ci-probe namespace and probe repo deleted, temporary egress
+ingress allowance for ci-probe removed, host docker logged out of the
+Forgejo registry.
+
+Known gaps: release latency up to 5 min (schedule) unless dispatched;
+runner image still host-built bootstrap (dogfood later); seccomp
+profile is node-local; buildah pinned 1.42.2 pending retest of newer
+versions in gVisor; required_approvals 0 until builder identity
+exists; old platform-admin/access-approval package versions remain in
+the registry (rollback), new releases go to ai-platform/.

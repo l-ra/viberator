@@ -35,13 +35,22 @@ import json,os
 app=os.environ["APP"]
 print(json.dumps({"apiVersion":"fleet.cattle.io/v1alpha1","kind":"GitRepo",
  "metadata":{"name":app,"namespace":"fleet-default"},
- "spec":{"repo":f"https://git.vib.xmob.cz/platform-admin/{app}.git","branch":"main",
+ "spec":{"repo":f"https://git.vib.xmob.cz/ai-platform/{app}.git","branch":"main",
   "paths":["chart"],"clientSecretName":"forgejo-fleet",
   "targets":[{"clusterSelector":{"matchLabels":{"env":"pilot"}}}]}}))
 PYEOF
 )
-api -X POST "$RANCHER/k8s/clusters/local/apis/fleet.cattle.io/v1alpha1/namespaces/fleet-default/gitrepos" \
-  -d "$BODY" -o /dev/null -w 'gitrepo %{http_code}\n'
+code=$(api -X POST "$RANCHER/k8s/clusters/local/apis/fleet.cattle.io/v1alpha1/namespaces/fleet-default/gitrepos" \
+  -d "$BODY" -o /dev/null -w '%{http_code}')
+echo "gitrepo ${code}"
+if [ "$code" = "409" ]; then
+  # Already exists (e.g. repo moved to org): patch the repo URL.
+  curl -s -H "Authorization: Bearer $TOKEN" \
+    -H 'Content-Type: application/merge-patch+json' -X PATCH \
+    "$RANCHER/k8s/clusters/local/apis/fleet.cattle.io/v1alpha1/namespaces/fleet-default/gitrepos/${APP}" \
+    -d "{\"spec\":{\"repo\":\"https://git.vib.xmob.cz/ai-platform/${APP}.git\"}}" \
+    -o /dev/null -w 'gitrepo patch %{http_code}\n'
+fi
 for i in $(seq 1 36); do
   if k3s kubectl -n apps get deploy "$APP" >/dev/null 2>&1; then break; fi
   sleep 10

@@ -1,0 +1,26 @@
+# Release signing (#8). This repository is writable only by platform
+# admins; it is the only place holding the cosign signing key and the
+# ci-release token as Actions secrets. See sign.sh for the flow.
+name: sign
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      HOME: /tmp/ci-home
+      NO_PROXY: git.vib.xmob.cz,localhost,127.0.0.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: sign latest main images and open digest PRs
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          COSIGN_KEY: ${{ secrets.COSIGN_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          mkdir -p "$HOME"
+          bash sign.sh

@@ -133,15 +133,12 @@ else api -X PUT "$KC/admin/realms/viberator/clients/$CID" -d "$BODY" -o /dev/nul
 # Forgejo repo (empty; template pushed by caller/builder)
 FG=https://git.vib.xmob.cz/api/v1
 AUTH="platform-admin:$(cat /root/forgejo-admin-password)"
-curl -s -u "$AUTH" -X POST "$FG/user/repos" -H 'Content-Type: application/json' \
+# App repos live in org ai-platform: Forgejo package push requires org
+# team package write (a collaborator on a user-owned repo cannot push).
+curl -s -u "$AUTH" -X POST "$FG/orgs/ai-platform/repos" -H 'Content-Type: application/json' \
   -d "{\"name\":\"${APP}\",\"private\":true,\"default_branch\":\"main\"}" -o /dev/null -w 'forgejo repo %{http_code}\n'
-# Read-only registry pull identity (18-registry-pull.sh): packages are
-# linked to this private repo, so pulling needs repo read. The pull
-# token itself is scoped read:package only.
-code=$(curl -s -u "$AUTH" -X PUT "$FG/repos/platform-admin/${APP}/collaborators/registry-pull" \
-  -H 'Content-Type: application/json' -d '{"permission":"read"}' -o /dev/null -w '%{http_code}')
-echo "registry-pull collaborator read ${code}"
-[ "$code" = "204" ] || echo "WARNING: run 18-registry-pull.sh first, image pull will fail"
+# registry-pull / ci-release team access is wired by
+# 20-ci-build-sign.sh at the end of this script.
 
 # OpenBao secret + ExternalSecret. Merge with the existing bundle so
 # keys added by later scripts (17-provisioning.sh) are not wiped.
@@ -187,3 +184,6 @@ EOF
 k3s kubectl -n apps annotate externalsecret "${APP}-secrets" \
   "force-sync=$(date +%s)" --overwrite >/dev/null
 echo "provisioned ${APP} -> https://${HOST}"
+# CI release wiring (#8): org teams, protected main,
+# release-signing apps.txt entry. App repo itself holds no secrets.
+bash platform/bootstrap/20-ci-build-sign.sh "${APP}"

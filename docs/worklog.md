@@ -140,3 +140,18 @@ unauth 302 to Keycloak, ai-builder 200 + /api/config 200 + SSE
 streaming, ai-user 403, direct service access from apps/agents
 refused, test users deleted. #13 criteria complete. Details in
 docs/install-log.md.
+
+## 2026-12-14 CI build in sandbox + Trivy + release signing (#8, phase 6 step 4)
+
+App images no longer build on the host: the sandbox runner (gVisor,
+restricted PSS, localhost seccomp profile) runs rootless buildah
+1.42.2; template CI builds and Trivy-scans (fails on fixable
+CRITICAL/HIGH) on PRs and, after merge to protected main, uploads the
+image tar. App repos hold no secrets (same-repo PRs can read them -
+verified); the cosign key and ci-release machine token live only in
+the separate release-signing repo, which pushes, signs and opens a
+digest PR. App repos moved to org ai-platform (Forgejo package push
+needs org team package write). E2E: access-approval built/scanned in
+CI, signed, digest PR merged, Fleet deployed
+ai-platform/access-approval@sha256:f9ec90c3..., health 200, cosign
+verify passes. ADR 0001; details in docs/install-log.md.

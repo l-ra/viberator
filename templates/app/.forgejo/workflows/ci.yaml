@@ -1,17 +1,91 @@
+# Platform app CI (#8). Runs on the sandbox runner (gVisor, host executor
+# with rootless buildah; no Docker daemon).
+#
+# Trust model:
+# - This repository holds NO Actions secrets. The cosign signing key and
+#   the registry/release token live only in the separate
+#   platform-admin/release-signing repository, which app authors cannot
+#   write to. Same-repository pull requests would otherwise be able to
+#   read repository secrets by modifying this workflow.
+# - pull_request runs build + scan only. The automatic token is read-only
+#   for pull_request events, and the publish job is skipped.
+# - push to main (i.e. after merge into the protected branch) additionally
+#   uploads the image tar as an artifact. The release-signing workflow
+#   verifies it came from a successful push-to-main run, pushes it to the
+#   registry with its machine token, cosign-signs the digest and opens a
+#   digest PR for chart/values.yaml; merging that PR deploys via Fleet.
+#   (The Forgejo automatic token cannot push packages, verified on the
+#   pilot, so publishing lives in release-signing too.)
+#   chart/** pushes are ignored here so the digest merge does not
+#   retrigger a build.
 name: ci
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["chart/**"]
+  pull_request:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      HTTPS_PROXY: http://egress-proxy.egress:3128
+      HTTP_PROXY: http://egress-proxy.egress:3128
+      https_proxy: http://egress-proxy.egress:3128
+      http_proxy: http://egress-proxy.egress:3128
+      NO_PROXY: git.vib.xmob.cz,localhost,127.0.0.1
+      HOME: /tmp/ci-home
     steps:
       - uses: actions/checkout@v4
       - name: template rules
         run: |
           test -f chart/Chart.yaml
+          test -f package-lock.json
           ! grep -RInE 'kind: (ClusterRole|DaemonSet|StatefulSet)' chart/ || exit 1
           ! grep -RInE 'hostNetwork|privileged: true' chart/ src/ || exit 1
-      - name: build
+          grep -q '^USER 1000' Dockerfile
+      - name: build image (rootless buildah in sandbox)
         run: |
-          export HTTPS_PROXY=http://egress-proxy.egress:3128 HTTP_PROXY=http://egress-proxy.egress:3128
-          npm install --no-audit --no-fund
-          npm run build
+          set -eu
+          mkdir -p "$HOME/.config/containers" /tmp/ci-run
+          cat > "$HOME/.config/containers/storage.conf" <<'EOF'
+          [storage]
+          driver = "overlay"
+          graphroot = "/tmp/ci-storage"
+          runroot = "/tmp/ci-runroot"
+          [storage.options.overlay]
+          ignore_chown_errors = "true"
+          EOF
+          chmod -R u+w /tmp/ci-storage 2>/dev/null || true
+          rm -rf /tmp/ci-storage /tmp/ci-runroot /tmp/image.tar /tmp/commit-sha.txt
+          buildah bud --isolation oci --network host \
+            -t "localhost/app:${{ github.sha }}" .
+          buildah push "localhost/app:${{ github.sha }}" \
+            docker-archive:/tmp/image.tar
+          printf '%s\n' "${{ github.sha }}" > /tmp/commit-sha.txt
+      - name: trivy scan (fail on fixable CRITICAL/HIGH)
+        run: |
+          set -eu
+          # Policy: the build fails on CRITICAL or HIGH vulnerabilities
+          # that have a fix available. Unfixable findings and lower
+          # severities are reported in the log but do not block; they are
+          # reviewed when the base image / dependencies are bumped.
+          # Forgejo injects its automatic token as GITHUB_TOKEN; trivy
+          # would present it to ghcr.io and get DENIED for the DB pull.
+          env -u GITHUB_TOKEN -u GH_TOKEN trivy image --input /tmp/image.tar --scanners vuln \
+            --db-repository ghcr.io/aquasecurity/trivy-db:2 \
+            --severity CRITICAL,HIGH --ignore-unfixed \
+            --exit-code 1 --format table
+      - name: upload image tar (main only, for release signing)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v3
+        with:
+          name: image-tar
+          path: |
+            /tmp/image.tar
+            /tmp/commit-sha.txt
+          retention-days: 3
+      - name: cleanup build storage
+        if: always()
+        run: chmod -R u+w /tmp/ci-storage 2>/dev/null; rm -rf /tmp/ci-storage /tmp/ci-runroot /tmp/image.tar /tmp/commit-sha.txt

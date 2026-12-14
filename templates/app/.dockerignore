@@ -1,0 +1,6 @@
+.git
+.forgejo
+chart
+node_modules
+dist
+dist-web
