@@ -1,0 +1,35 @@
+# Forgejo Actions runner in sandbox under gVisor (#8). Host executor for
+# the pilot: jobs run inside this pod, no Docker daemon, no k8s credentials.
+# Registration token comes from secret forgejo-runner-token (created by script).
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: forgejo-runner, namespace: sandbox}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: forgejo-runner}}
+  template:
+    metadata: {labels: {app: forgejo-runner}}
+    spec:
+      runtimeClassName: gvisor
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile: {type: RuntimeDefault}
+      hostAliases:
+        - ip: 10.43.18.212
+          hostnames: [git.vib.xmob.cz, auth.vib.xmob.cz]
+      containers:
+        - name: runner
+          image: code.forgejo.org/forgejo/runner:12.13.3
+          command: ["sh", "-c", "forgejo-runner register --no-interactive --instance https://git.vib.xmob.cz --token \"$RUNNER_TOKEN\" --name pilot-sandbox --labels ubuntu-latest:host && forgejo-runner daemon"]
+          env:
+            - name: RUNNER_TOKEN
+              valueFrom: {secretKeyRef: {name: forgejo-runner-token, key: token}}
+            - {name: HOME, value: /tmp}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "2", memory: 2Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
