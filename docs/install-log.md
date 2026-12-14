@@ -900,3 +900,11 @@ ai-platform-admin only for /admin/ with separate cookie/prefix),
 Keycloak client docs-auth-proxy, secrets in OpenBao
 kv/platform/docs-auth-proxy + host files /root/docs-auth-proxy-*,
 Let's Encrypt via cert-manager. Push to main is live in ~2 minutes.
+
+Verified end to end with throwaway Keycloak users (deleted after):
+unauthenticated / and /admin/ 302 to Keycloak; ai-user
+/user-guide.html 200 and /admin/ 403; ai-platform-admin
+/admin/admin-guide.html 200. Note oauth2-proxy rejects unverified
+e-mail, so bootstrap must set Email verified (admin guide updated).
+First deploy needed docs namespace added to egress-proxy ingress and
+ACME solver port 8089 allowed in the docs NetworkPolicy.

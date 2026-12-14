@@ -41,7 +41,8 @@ user goes through the access-approval process.
 2. Open https://auth.vib.xmob.cz/admin/ and log in to the **master**
    realm as user `admin` with that password.
 3. Switch the realm selector (top left) to **viberator**.
-4. Users → Add user: set username and e-mail, Enabled on, and add
+4. Users → Add user: set username and e-mail, Enabled on, **Email
+   verified on** (oauth2-proxy rejects unverified e-mail), and add
    required actions **Update Password** and **Configure OTP**.
 5. Credentials tab → Set password: a temporary password, Temporary
    **on**. This is handed to the person out of band; there is no SMTP
