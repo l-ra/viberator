@@ -908,3 +908,20 @@ unauthenticated / and /admin/ 302 to Keycloak; ai-user
 e-mail, so bootstrap must set Email verified (admin guide updated).
 First deploy needed docs namespace added to egress-proxy ingress and
 ACME solver port 8089 allowed in the docs NetworkPolicy.
+
+## 2026-12-18 Resume from pause snapshot + Rancher inotify fix
+
+Server recreated from snapshot 469177912 (ccx33 hel1, IPv4
+2.29.173.224, delete+rebuild protection on). OpenBao unsealed
+manually per operator guide; ClusterSecretStore Valid.
+Rancher (Docker) embedded k3s stalled after reboot with fsnotify
+"too many open files" at fs.inotify.max_user_instances=128.
+Fix, persisted on the host:
+
+    printf "fs.inotify.max_user_instances=8192\nfs.inotify.max_user_watches=1048576\n" > /etc/sysctl.d/99-rancher.conf
+    sysctl -p /etc/sysctl.d/99-rancher.conf
+    docker restart rancher
+    k3s kubectl -n cattle-system rollout restart deploy/cattle-cluster-agent
+
+Verified: rancher.vib.xmob.cz 200, cattle-cluster-agent Running,
+auth/git/chat/builder/access-approval/docs/grafana 200/302.

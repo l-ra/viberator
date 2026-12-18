@@ -3,9 +3,9 @@
  "firewall_id": 12348711,
  "primary_ipv4_id": 169557767,
  "ipv4": "2.29.173.224",
- "server_id": 180477187,
+ "server_id": 181605797,
  "type": "ccx33",
  "location": "hel1",
  "state": "running",
- "snapshot_id": null
+ "snapshot_id": 469177912
 }

@@ -3,7 +3,18 @@
 Order is driven by what each step needs from earlier steps, not by issue
 number. Issue numbers refer to l-ra/viberator. This file is the source
 of truth for current status (the dashboard reads it); GitHub issues are
-updated in batches. Last updated 2026-12-14.
+updated in batches. Last updated 2026-12-18.
+
+## Current status
+
+- Server resumed 2026-12-18 at Lu's request from pause snapshot
+  469177912: ccx33 hel1, 2.29.173.224, delete+rebuild protection on,
+  ~0.228 EUR/h while it exists. OpenBao unsealed manually,
+  ClusterSecretStore Valid, all main URLs verified 200/302
+  (auth/git/chat/builder/access-approval/docs/rancher/grafana).
+  Rancher needed host inotify limits raised after the reboot
+  (fs.inotify.max_user_instances=8192, persisted in
+  /etc/sysctl.d/99-rancher.conf) before its embedded k3s came up.
 
 ## Done
 

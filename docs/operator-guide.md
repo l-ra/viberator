@@ -106,6 +106,12 @@ pod health; certificates and DNS survive because the IP is kept.
   cannot sync new secrets (running pods keep theirs). Unseal via the
   OpenBao CLI/API with the stored keys, then verify
   `ClusterSecretStore openbao` is Valid.
+- **Rancher 502 after a host reboot:** if its embedded k3s stalls
+  with fsnotify "too many open files", check host inotify limits;
+  they must be fs.inotify.max_user_instances=8192 and
+  max_user_watches=1048576 (persisted in /etc/sysctl.d/99-rancher.conf),
+  then `docker restart rancher` and rollout-restart
+  cattle-cluster-agent in namespace cattle-system.
 - **CLIProxyAPI after a Codex device login must be restarted** to
   load the new auth entry:
   `k3s kubectl -n gateway rollout restart deploy/cliproxy`.

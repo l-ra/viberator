@@ -288,3 +288,20 @@ step by step. Docs published at https://docs.vib.xmob.cz behind
 Keycloak (ai-user+; /admin/ ai-platform-admin only), git-sync from
 this repo + pandoc render, auto-updates from main. AGENTS.md:
 behaviour changes update the affected guide in the same commit.
+
+## 2026-12-18 Pilot resumed from pause snapshot
+
+At Lu's request the server was recreated from snapshot 469177912
+(ccx33 hel1, same IPv4 2.29.173.224, firewall unchanged,
+delete+rebuild protection re-enabled; ~0.228 EUR/h while it exists).
+k3s/Docker came up, OpenBao was sealed as expected and unsealed
+manually with the host-stored key (value never printed),
+ClusterSecretStore back to Valid. Rancher initially returned 502:
+its embedded k3s stalled with "too many open files" (fsnotify) at the
+default fs.inotify.max_user_instances=128; raised to 8192 and
+max_user_watches to 1048576, persisted in /etc/sysctl.d/99-rancher.conf,
+Rancher container restarted, cattle-cluster-agent rollout-restarted.
+Verified from the host: auth 302, git 200, chat 200, builder 302,
+access-approval 200, docs 302, rancher 200, grafana 302; pods
+Running/Completed. scripts/hetzner-state.json updated to the new
+server id with snapshot_id 469177912.
