@@ -3,18 +3,20 @@
 Order is driven by what each step needs from earlier steps, not by issue
 number. Issue numbers refer to l-ra/viberator. This file is the source
 of truth for current status (the dashboard reads it); GitHub issues are
-updated in batches. Last updated 2026-12-18.
+updated in batches. Last updated 2026-12-19.
 
 ## Current status
 
-- Server resumed 2026-12-18 at Lu's request from pause snapshot
-  469177912: ccx33 hel1, 2.29.173.224, delete+rebuild protection on,
-  ~0.228 EUR/h while it exists. OpenBao unsealed manually,
-  ClusterSecretStore Valid, all main URLs verified 200/302
-  (auth/git/chat/builder/access-approval/docs/rancher/grafana).
-  Rancher needed host inotify limits raised after the reboot
-  (fs.inotify.max_user_instances=8192, persisted in
-  /etc/sysctl.d/99-rancher.conf) before its embedded k3s came up.
+- Server paused again 2026-12-19 at Lu's request ("zase ten server
+  pauzni"): graceful shutdown, new pause snapshot 471011425
+  (30.6 GB, available), server deleted, 0 servers in the project,
+  hourly billing stopped. Delete protection is on for the new
+  snapshot and for primary IPv4 2.29.173.224 (kept, auto_delete off).
+  The older snapshot 469177912 (25.9 GB, also delete-protected) is
+  kept for now; Lu decides whether to delete it. While paused only
+  the snapshots, the IPv4 and Object Storage backups are billed.
+  Resume recreates ccx33 hel1 from snapshot 471011425 on the same IP;
+  OpenBao unseal stays manual after restart.
 
 ## Done
 

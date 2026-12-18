@@ -305,3 +305,16 @@ Verified from the host: auth 302, git 200, chat 200, builder 302,
 access-approval 200, docs 302, rancher 200, grafana 302; pods
 Running/Completed. scripts/hetzner-state.json updated to the new
 server id with snapshot_id 469177912.
+
+## 2026-12-19 Pilot paused again
+
+At Lu's request the server was paused again: graceful shutdown,
+new pause snapshot 471011425 (30.6 GB, available, labels
+project=viberator/role=pause), server delete+rebuild protection
+disabled, server deleted, verified 0 servers in the project.
+Delete protection enabled and verified on the new snapshot and on
+primary IPv4 2.29.173.224 (auto_delete off, unassigned). The older
+snapshot 469177912 (25.9 GB, delete-protected) is kept pending Lu's
+decision. Hourly billing stopped; only snapshots, IPv4 and Object
+Storage backups remain billed. scripts/hetzner-state.json updated
+(server_id null, snapshot_id 471011425, state paused).
